@@ -1,0 +1,9 @@
+{
+    "dependencies": [
+        "system/library"
+    ],
+    "fmris": [
+        "developer/xa65"
+    ],
+    "name": "xa"
+}

@@ -1,0 +1,14 @@
+../../xa -DFAIL test3.asm || exit 0 && exit 1
+congrats, you have FAILED!
+../../xa -DFAIL test.asm || exit 0 && exit 1
+../../xa -R -U -DFAIL undef.a65 || exit 0 && exit 1
+chardelimiter .................................... > PASSED
+expando .......................................... > PASSED
+line ............................................. > PASSED
+linkr ............................................ > PASSED
+nonl ............................................. > PASSED
+ppstrings ........................................ > PASSED
+quotch ........................................... > PASSED
+recucom .......................................... > PASSED
+stringcom ........................................ > PASSED
+## ALL SELECTED TESTS PASS (ALL, n=44) ##
