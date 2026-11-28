@@ -1,0 +1,39 @@
+{
+    "dependencies": [
+        "audio/mpg123",
+        "codec/flac",
+        "codec/flac-15",
+        "desktop/xdg/xdg-utils",
+        "developer/lexer/flex",
+        "developer/xa65",
+        "gnome/accessibility/at-spi2-core",
+        "image/library/libpng16",
+        "library/audio/pulseaudio",
+        "library/desktop/cairo",
+        "library/desktop/gdk-pixbuf",
+        "library/desktop/gtk3",
+        "library/desktop/pango",
+        "library/giflib",
+        "library/glib2",
+        "library/libogg",
+        "library/libusb-1",
+        "library/libvorbis",
+        "library/zlib",
+        "service/opengl/ogl-select",
+        "system/extended-system-utilities",
+        "system/library",
+        "system/library/fontconfig",
+        "system/library/g++-14-runtime",
+        "system/library/gcc-14-runtime",
+        "system/library/libpcap",
+        "system/library/math",
+        "text/file",
+        "web/curl",
+        "x11/library/libglew",
+        "x11/library/libx11"
+    ],
+    "fmris": [
+        "desktop/emulators/vice"
+    ],
+    "name": "vice"
+}

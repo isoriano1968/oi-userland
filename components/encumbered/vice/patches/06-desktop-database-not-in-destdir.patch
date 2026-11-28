@@ -1,0 +1,25 @@
+Do not update the desktop database of the build host in a staged install
+(DESTDIR): the files only land under DESTDIR, and the package system
+updates the database when the package is installed.
+
+Upstream status: not submitted (https://sourceforge.net/p/vice-emu/patches/).
+
+--- vice-3.10/data/common/Makefile.am.orig
++++ vice-3.10/data/common/Makefile.am
+@@ -415,10 +415,14 @@
+ 	rm -f $(DESTDIR)$(DESKTOP_PREFIX)/share/applications/vsid.desktop
+ 
+ install-data-hook: install-icons install-desktop-files
+-	-update-desktop-database
++	if test -z "$(DESTDIR)"; then \
++		update-desktop-database || : ;\
++	fi
+ 
+ uninstall-hook: uninstall-icons uninstall-desktop-files
+-	-update-desktop-database
++	if test -z "$(DESTDIR)"; then \
++		update-desktop-database || : ;\
++	fi
+ 
+ # if INSTALL_DESKTOP_FILES
+ endif

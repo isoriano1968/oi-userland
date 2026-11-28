@@ -1,0 +1,28 @@
+Record only the configure options in CONFIGURE_FLAGS, not variable
+assignments (CC=, CFLAGS=, ...), which hold build host paths.
+
+Upstream status: not submitted (https://sourceforge.net/p/vice-emu/patches/).
+
+--- vice-3.10/configure.ac.orig
++++ vice-3.10/configure.ac
+@@ -27,8 +27,18 @@
+ dnl The major/minor stuff gets replaced in autogen.sh
+ AC_INIT([vice], [vice_version])
+ dnl We save the command line options here since AM_INIT_AUTOMAKE and other
+-dnl macros clobber $@:
+-cmdline_options="$@"
++dnl macros clobber $@.  Only the options: variable assignments such as
++dnl CC=... or CFLAGS=... describe the build host (compiler paths, build
++dnl directories) and would make the binaries differ between build hosts.
++cmdline_options=""
++for vice_arg in "$@"; do
++  case "$vice_arg" in
++    -*) cmdline_options="$cmdline_options $vice_arg" ;;
++    *=*) ;;
++    *) cmdline_options="$cmdline_options $vice_arg" ;;
++  esac
++done
++cmdline_options="${cmdline_options# }"
+ AC_DEFINE_UNQUOTED([CONFIGURE_FLAGS], ["$cmdline_options"],[Flags passed to configure])
+ AC_CONFIG_SRCDIR([src/maincpu.c])
+ AM_INIT_AUTOMAKE([-Wno-portability foreign])

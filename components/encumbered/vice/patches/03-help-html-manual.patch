@@ -1,0 +1,17 @@
+The PDF manual is not built (it needs TeX); open the HTML manual that the
+package installs instead.  From pkgsrc emulators/vice
+(patch-src_arch_gtk3_actions-help.c).
+
+Upstream status: not submitted (https://sourceforge.net/p/vice-emu/patches/); pkgsrc carries the same change.
+
+--- vice-3.10/src/arch/gtk3/actions-help.c.orig
++++ vice-3.10/src/arch/gtk3/actions-help.c
+@@ -65,7 +65,7 @@
+      */
+     path = archdep_get_vice_docsdir();
+ 
+-    uri = util_join_paths(path, "vice.pdf", NULL);
++    uri = util_join_paths(path, "html", "vice_toc.html", NULL);
+     debug_gtk3("URI before GTK3: %s", uri);
+     final_uri = g_filename_to_uri(uri, NULL, &error);
+     debug_gtk3("final URI (pdf): %s", final_uri);

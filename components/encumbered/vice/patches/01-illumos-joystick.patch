@@ -1,0 +1,890 @@
+USB HID joystick driver for the GTK3 UI on illumos (joystick_illumos.c):
+the joystick and gamepad nodes of hid(4D) (/dev/usb/hidN), the report
+descriptor from the HIDIOCGRDESC ioctl, parsed with libusbhid.  Without
+that ioctl at build time the driver registers no devices (the GTK3 UI had
+no joystick driver for illumos at all and did not link).  configure picks
+it before the BSD usbhid check.
+
+Upstream status: not submitted (https://sourceforge.net/p/vice-emu/patches/); it
+needs the illumos hid(4D) HIDIOCGRDESC ioctl, which is not in illumos-gate yet.
+
+--- vice-3.10/configure.ac.orig
++++ vice-3.10/configure.ac
+@@ -507,6 +507,7 @@
+ AM_CONDITIONAL(NETBSD_COMPILE, false)
+ AM_CONDITIONAL(OPENBSD_COMPILE, false)
+ AM_CONDITIONAL(DRAGONFLYBSD_COMPILE, false)
++AM_CONDITIONAL(ILLUMOS_JOYSTICK, false)
+ 
+ 
+ dnl Enable experimental emulation of certain devices
+@@ -2111,10 +2112,37 @@
+     AM_CONDITIONAL(HAVE_LINUX_EVDEV, true)
+   fi
+ 
++  dnl illumos USB joystick support: hid(4D) HIDIOCGRDESC and libusbhid.
++  dnl joystick_illumos.o is always built on illumos: without them it only
++  dnl provides joystick_arch_init() with no devices.
++  case "$host_os" in
++    solaris*)
++      have_illumos_hid=yes
++      AC_CHECK_DECL(HIDIOCGRDESC, [], [have_illumos_hid=no],
++                    [#include <sys/types.h>
++                     #include <sys/usb/clients/hid/hid.h>])
++      AC_CHECK_HEADER(usbhid.h, [], [have_illumos_hid=no])
++      AC_CHECK_LIB(usbhid, hid_get_report_desc, [:], [have_illumos_hid=no])
++      AC_CHECK_LIB(devinfo, di_init, [:], [have_illumos_hid=no])
++      if test x"$have_illumos_hid" = "xyes"; then
++        AC_DEFINE(HAVE_ILLUMOS_HID_JOYSTICK,,[Use the illumos hid(4D) joystick driver.])
++        AC_DEFINE(HAS_USB_JOYSTICK,,[Enable emulation for USB joysticks.])
++        JOY_LIBS="-lusbhid -ldevinfo"
++        HAS_USB_JOYSTICK_SUPPORT="yes"
++      else
++        AC_MSG_WARN([no HIDIOCGRDESC ioctl or libusbhid: building without USB joystick support])
++      fi
++      JOYSTICK_DRIVERS="$JOYSTICK_DRIVERS joystick_illumos.o"
++      AM_CONDITIONAL(ILLUMOS_JOYSTICK, true)
++      is_illumos_joystick=yes
++      ;;
++  esac
++
+   dnl NetBSD/FreeBSD USB joystick support
+   usbhid_header=no
+   usbhid_lib=no
+   usb_lib=no
++  if test x"$is_illumos_joystick" != "xyes"; then
+   AC_CHECK_LIB(usbhid, hid_get_report_desc, usbhid_lib=yes)
+   if test x"$usbhid_lib" = "xyes" ; then
+     AC_CHECK_HEADER(usbhid.h,
+@@ -2152,6 +2180,7 @@
+   if test x"$HAS_USB_JOYSTICK_SUPPORT" = "xyes"; then
+     JOYSTICK_DRIVERS="$JOYSTICK_DRIVERS joystick_bsd.o";
+   fi
++  fi
+ fi
+ 
+ if test x"$is_unix_macosx" = "xyes" -a x"$enable_sdl1ui" != "xyes" -a x"$enable_sdl2ui" != "xyes" -a x"$enable_headlessui" != "xyes"; then
+--- /dev/null
++++ vice-3.10/src/arch/gtk3/joystickdrv/joystick_illumos.c
+@@ -0,0 +1,778 @@
++/** \file   joystick_illumos.c
++ * \brief   illumos USB HID joystick support
++ *
++ * \author  isoriano1968
++ *
++ * hid(4D) creates a minor node named after the top level collection of each
++ * HID interface ("hid_1_4" for a joystick, "hid_1_5" for a gamepad, "hid_1_8"
++ * for a multi-axis controller) and devfsadm links it as /dev/usb/hidN.  A
++ * read() returns one input report as the device sent it; the report
++ * descriptor that describes it comes from the HIDIOCGRDESC ioctl and is
++ * parsed with libusbhid.  Vendor and product come from the device node's
++ * properties (libdevinfo).  Modelled on joystick_bsd.c.
++ *
++ * Without HAVE_ILLUMOS_HID_JOYSTICK (no HIDIOCGRDESC or libusbhid at build
++ * time) the driver registers no devices; the keyboard joystick still works.
++ */
++
++/*
++ * This file is part of VICE, the Versatile Commodore Emulator.
++ * See README for copyright notice.
++ *
++ *  This program is free software; you can redistribute it and/or modify
++ *  it under the terms of the GNU General Public License as published by
++ *  the Free Software Foundation; either version 2 of the License, or
++ *  (at your option) any later version.
++ *
++ *  This program is distributed in the hope that it will be useful,
++ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
++ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ *  GNU General Public License for more details.
++ *
++ *  You should have received a copy of the GNU General Public License
++ *  along with this program; if not, write to the Free Software
++ *  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA
++ *  02111-1307  USA.
++ *
++ */
++
++#include "vice.h"
++
++#ifdef HAVE_ILLUMOS_HID_JOYSTICK
++
++#include <stdio.h>
++#include <string.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <errno.h>
++#include <dirent.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stropts.h>
++#include <sys/types.h>
++#include <sys/param.h>
++#include <sys/usb/clients/hid/hid.h>
++#include <unistd.h>
++#include <libdevinfo.h>
++#include <usbhid.h>
++
++#include "joystick.h"
++#include "lib.h"
++#include "log.h"
++#include "util.h"
++
++/* HID usage tables 1.5, section 3 (pages) and 4 (Generic Desktop) */
++#define HUP_GENERIC_DESKTOP 0x0001
++#define HUP_BUTTON          0x0009
++#define HUG_X               0x0030
++#define HUG_Y               0x0031
++#define HUG_Z               0x0032
++#define HUG_RX              0x0033
++#define HUG_RY              0x0034
++#define HUG_RZ              0x0035
++#define HUG_SLIDER          0x0036
++#define HUG_HAT_SWITCH      0x0039
++#define HUG_D_PAD_UP        0x0090
++#define HUG_D_PAD_DOWN      0x0091
++#define HUG_D_PAD_RIGHT     0x0092
++#define HUG_D_PAD_LEFT      0x0093
++
++/** \brief  Directory of the hid(4D) links */
++#define ROOT_NODE       "/dev/usb"
++
++/** \brief  Prefix of the hid(4D) links in #ROOT_NODE */
++#define NODE_PREFIX     "hid"
++
++/** \brief  Size of the read buffer: more than any interrupt IN transfer */
++#define REPORT_BUF_SIZE 4096
++
++
++/** \brief  Driver-specific data
++ */
++typedef struct joy_priv_s {
++    uint8_t       *buffer;          /**< buffer for reading HID reports */
++    report_desc_t  rep_desc;        /**< HID report descriptor */
++    int            rep_size;        /**< size of our input report */
++    int            rep_id;          /**< report ID or NO_REPORT_ID */
++    int            fd;              /**< file descriptor of HID device */
++    int           *prev_axes;       /**< previous raw value of axes */
++    int           *prev_buttons;    /**< previous raw value of buttons */
++    int           *prev_hats;       /**< previous raw value of hats */
++} joy_priv_t;
++
++
++/* Forward declarations */
++static bool        illumos_joy_open (joystick_device_t *joydev);
++static void        illumos_joy_poll (joystick_device_t *joydev);
++static void        illumos_joy_close(joystick_device_t *joydev);
++static joy_priv_t *joy_hid_open     (const char *node);
++static void        joy_priv_free    (void *priv);
++
++
++/** \brief  Log for the illumos joystick driver */
++static log_t illumos_joy_log;
++
++/** \brief  illumos joystick driver declaration */
++static joystick_driver_t driver = {
++    .open      = illumos_joy_open,
++    .poll      = illumos_joy_poll,
++    .close     = illumos_joy_close,
++    .priv_free = joy_priv_free
++};
++
++
++/** \brief  Allocate new private data object
++ *
++ * \return  new data object
++ */
++static joy_priv_t *joy_priv_new(void)
++{
++    joy_priv_t *priv = lib_malloc(sizeof *priv);
++
++    priv->buffer       = NULL;
++    priv->rep_desc     = NULL;
++    priv->rep_size     = 0;
++    priv->fd           = -1;
++    priv->rep_id       = NO_REPORT_ID;
++    priv->prev_axes    = NULL;
++    priv->prev_buttons = NULL;
++    priv->prev_hats    = NULL;
++    return priv;
++}
++
++/** \brief  Free private data instance
++ *
++ * \param[in]   priv    private data object
++ */
++static void joy_priv_free(void *priv)
++{
++    joy_priv_t *p = priv;
++
++    if (p != NULL) {
++        lib_free(p->buffer);
++        if (p->rep_desc != NULL) {
++            hid_dispose_report_desc(p->rep_desc);
++        }
++        lib_free(p->prev_axes);
++        lib_free(p->prev_buttons);
++        lib_free(p->prev_hats);
++        if (p->fd >= 0) {
++            close(p->fd);
++        }
++        lib_free(p);
++    }
++}
++
++/** \brief  Open the device, one input report per read()
++ *
++ * \param[in]   node    device node
++ *
++ * \return  file descriptor or -1
++ */
++static int open_node(const char *node)
++{
++    int fd = open(node, O_RDONLY|O_NONBLOCK);
++
++    if (fd < 0) {
++        return -1;
++    }
++    /* never several reports merged or a partial one */
++    if (ioctl(fd, I_SRDOPT, RMSGD) < 0) {
++        close(fd);
++        return -1;
++    }
++    return fd;
++}
++
++/** \brief  Open joystick device for polling
++ *
++ * \param[in]   joydev  joystick device
++ */
++static bool illumos_joy_open(joystick_device_t *joydev)
++{
++    joy_priv_t *priv;
++
++    if (joydev == NULL || joydev->priv == NULL) {
++        return false;
++    }
++    priv = joydev->priv;
++    if (priv->fd < 0) {
++        priv->fd = open_node(joydev->node);
++        if (priv->fd < 0) {
++            log_error(illumos_joy_log,
++                      "%s(): failed to open device %s: %d: %s",
++                      __func__, joydev->node, errno, strerror(errno));
++            return false;
++        }
++    }
++    return true;
++}
++
++/** \brief  Convert a HID hat switch value to a VICE direction mask
++ *
++ * \param[in]   value   value read from the report
++ * \param[in]   item    the hat switch item
++ *
++ * \return  bitmask of JOYSTICK_DIRECTION_* values
++ */
++static int32_t hat_to_directions(int value, const hid_item_t *item)
++{
++    static const int32_t dirs[8] = {
++        JOYSTICK_DIRECTION_UP,
++        JOYSTICK_DIRECTION_UP | JOYSTICK_DIRECTION_RIGHT,
++        JOYSTICK_DIRECTION_RIGHT,
++        JOYSTICK_DIRECTION_DOWN | JOYSTICK_DIRECTION_RIGHT,
++        JOYSTICK_DIRECTION_DOWN,
++        JOYSTICK_DIRECTION_DOWN | JOYSTICK_DIRECTION_LEFT,
++        JOYSTICK_DIRECTION_LEFT,
++        JOYSTICK_DIRECTION_UP | JOYSTICK_DIRECTION_LEFT
++    };
++
++    /* values outside the logical range mean "centered" (null state) */
++    value -= item->logical_minimum;
++    if (value < 0 || value > 7 ||
++            value > item->logical_maximum - item->logical_minimum) {
++        return JOYSTICK_DIRECTION_NONE;
++    }
++    return dirs[value];
++}
++
++/** \brief  Poll joystick device
++ *
++ * \param[in]   joydev  joystick device
++ */
++static void illumos_joy_poll(joystick_device_t *joydev)
++{
++    joy_priv_t *priv = joydev->priv;
++    ssize_t     rsize;
++
++    if (priv == NULL || priv->fd < 0) {
++        return;
++    }
++
++    for (;;) {
++        hid_data_t data;
++        hid_item_t item;
++
++        rsize = read(priv->fd, priv->buffer, REPORT_BUF_SIZE);
++        if (rsize < 0 && errno == EINTR) {
++            continue;
++        }
++        if (rsize < 0) {
++            if (errno != EAGAIN) {
++                log_warning(illumos_joy_log, "%s: read: %s",
++                            joydev->node, strerror(errno));
++            }
++            break;
++        }
++        if (rsize == 0) {
++            /* hangup: the device was unplugged */
++            break;
++        }
++        if (rsize < priv->rep_size ||
++                (priv->rep_id != NO_REPORT_ID && priv->buffer[0] != priv->rep_id)) {
++            /* another report of the same interface */
++            continue;
++        }
++
++        data = hid_start_parse(priv->rep_desc, 1 << hid_input, priv->rep_id);
++        if (data == NULL) {
++            return;
++        }
++
++        while (hid_get_item(data, &item) > 0) {
++            joystick_axis_t   *axis;
++            joystick_button_t *button;
++            joystick_hat_t    *hat;
++            int                value = hid_get_data(priv->buffer, &item);
++            int                usage = HID_USAGE(item.usage);
++            unsigned int       page  = HID_PAGE(item.usage);
++
++            if (item.kind != hid_input) {
++                continue;
++            }
++            switch (page) {
++                case HUP_GENERIC_DESKTOP:
++                    switch (usage) {
++                        case HUG_X:     /* fall through */
++                        case HUG_Y:     /* fall through */
++                        case HUG_Z:     /* fall through */
++                        case HUG_RX:    /* fall through */
++                        case HUG_RY:    /* fall through */
++                        case HUG_RZ:    /* fall through */
++                        case HUG_SLIDER:
++                            axis = joystick_axis_from_code(joydev, (uint32_t)usage);
++                            if (axis != NULL &&
++                                    priv->prev_axes[axis->index] != value) {
++                                priv->prev_axes[axis->index] = value;
++                                joy_axis_event(axis, (int32_t)value);
++                            }
++                            break;
++
++                        case HUG_HAT_SWITCH:
++                            hat = joystick_hat_from_code(joydev, (uint32_t)usage);
++                            if (hat != NULL) {
++                                int32_t dirs = hat_to_directions(value, &item);
++
++                                if (priv->prev_hats[hat->index] != dirs) {
++                                    priv->prev_hats[hat->index] = dirs;
++                                    joy_hat_event(hat, dirs);
++                                }
++                            }
++                            break;
++
++                        case HUG_D_PAD_UP:      /* fall through */
++                        case HUG_D_PAD_DOWN:    /* fall through */
++                        case HUG_D_PAD_LEFT:    /* fall through */
++                        case HUG_D_PAD_RIGHT:
++                            /* D-Pad is mapped as buttons */
++                            button = joystick_button_from_code(joydev, (uint32_t)usage);
++                            if (button != NULL &&
++                                    priv->prev_buttons[button->index] != value) {
++                                priv->prev_buttons[button->index] = value;
++                                joy_button_event(button, (int32_t)value);
++                            }
++                            break;
++                        default:
++                            break;
++                    }
++                    break;
++                case HUP_BUTTON:
++                    button = joystick_button_from_code(joydev, (uint32_t)usage);
++                    if (button != NULL &&
++                            priv->prev_buttons[button->index] != value) {
++                        priv->prev_buttons[button->index] = value;
++                        joy_button_event(button, (int32_t)value);
++                    }
++                    break;
++                default:
++                    break;
++            }
++        }
++        hid_end_parse(data);
++    }
++}
++
++/** \brief  Close joystick device
++ *
++ * \param[in]   joydev  joystick device
++ */
++static void illumos_joy_close(joystick_device_t *joydev)
++{
++    if (joydev != NULL && joydev->priv != NULL) {
++        joy_priv_t *priv = joydev->priv;
++
++        if (priv->fd >= 0) {
++            close(priv->fd);
++            priv->fd = -1;
++        }
++    }
++}
++
++
++/** \brief  Check that a /dev/usb/hidN link is a joystick or gamepad
++ *
++ * The minor name, the part after ':' of the /devices path the link points
++ * to, tells the top level collection without opening the device.  Only
++ * joysticks, gamepads and multi-axis controllers are opened, never a
++ * keyboard or a mouse.
++ *
++ * \param[in]   node        full path of the link
++ * \param[out]  physpath    physical path of the device node
++ * \param[in]   physlen     size of \a physpath
++ *
++ * \return  \c true for a joystick, gamepad or multi-axis controller
++ */
++static bool is_joystick_node(const char *node, char *physpath, size_t physlen)
++{
++    char        target[PATH_MAX];
++    const char *devices;
++    const char *minor;
++    ssize_t     len;
++
++    len = readlink(node, target, sizeof target - 1u);
++    if (len <= 0) {
++        return false;
++    }
++    target[len] = '\0';
++
++    minor = strrchr(target, ':');
++    if (minor == NULL) {
++        return false;
++    }
++    minor++;
++    if (strcmp(minor, "hid_1_4") != 0 &&
++            strcmp(minor, "hid_1_5") != 0 &&
++            strcmp(minor, "hid_1_8") != 0) {
++        return false;
++    }
++
++    devices = strstr(target, "/devices/");
++    if (devices == NULL || (size_t)(minor - 1 - (devices + 8)) >= physlen) {
++        return false;
++    }
++    devices += 8;   /* keep the leading '/' of the physical path */
++    memcpy(physpath, devices, (size_t)(minor - 1 - devices));
++    physpath[minor - 1 - devices] = '\0';
++    return true;
++}
++
++/** \brief  Get vendor, product and their names from the device properties
++ *
++ * USBA puts usb-vendor-id and friends on the device node; for a device with
++ * several interfaces hid attaches to an interface node below it, so walk up
++ * the physical path until the properties are found.
++ *
++ * \param[in]   physpath    physical path of the hid node
++ * \param[out]  joydev      device to fill in (vendor, product, name)
++ * \param[in]   node        device link, the name if there is no other
++ */
++static void get_device_info(const char *physpath, joystick_device_t *joydev,
++                            const char *node)
++{
++    char path[PATH_MAX];
++    int  level;
++
++    joydev->vendor  = 0;
++    joydev->product = 0;
++    joydev->name    = NULL;
++
++    strncpy(path, physpath, sizeof path - 1u);
++    path[sizeof path - 1u] = '\0';
++    for (level = 0; level < 3 && joydev->name == NULL; level++) {
++        di_node_t  dn = di_init(path, DINFOPROP);
++        char      *slash;
++
++        if (dn != DI_NODE_NIL) {
++            int  *ints;
++            char *vendor_name  = NULL;
++            char *product_name = NULL;
++
++            if (di_prop_lookup_ints(DDI_DEV_T_ANY, dn, "usb-vendor-id", &ints) == 1) {
++                joydev->vendor = (uint16_t)ints[0];
++                if (di_prop_lookup_ints(DDI_DEV_T_ANY, dn, "usb-product-id", &ints) == 1) {
++                    joydev->product = (uint16_t)ints[0];
++                }
++                (void)di_prop_lookup_strings(DDI_DEV_T_ANY, dn, "usb-vendor-name", &vendor_name);
++                (void)di_prop_lookup_strings(DDI_DEV_T_ANY, dn, "usb-product-name", &product_name);
++                if (vendor_name != NULL && product_name != NULL) {
++                    joydev->name = util_concat(vendor_name, " ", product_name, NULL);
++                } else if (product_name != NULL) {
++                    joydev->name = lib_strdup(product_name);
++                } else {
++                    joydev->name = lib_msprintf("USB joystick %04x:%04x",
++                                                joydev->vendor, joydev->product);
++                }
++            }
++            di_fini(dn);
++        }
++
++        slash = strrchr(path, '/');
++        if (slash == NULL || slash == path) {
++            break;
++        }
++        *slash = '\0';
++    }
++    if (joydev->name == NULL) {
++        joydev->name = lib_strdup(node);
++    }
++}
++
++/** \brief  Open device for HID usage
++ *
++ * \param[in]   node    path of the device
++ *
++ * \return  new initialized \c joy_priv_t instance or \c NULL on error
++ */
++static joy_priv_t *joy_hid_open(const char *node)
++{
++    joy_priv_t    *priv;
++    report_desc_t  rep_desc;
++    hid_data_t     hdata;
++    hid_item_t     hitem;
++    int            rep_id = NO_REPORT_ID;
++    int            rep_size;
++    int            fd;
++
++    fd = open_node(node);
++    if (fd < 0) {
++        log_error(illumos_joy_log, "failed to open %s: %s", node, strerror(errno));
++        return NULL;
++    }
++
++    rep_desc = hid_get_report_desc(fd);
++    if (rep_desc == NULL) {
++        log_error(illumos_joy_log,
++                  "failed to get HID report descriptor for %s: %s",
++                  node, strerror(errno));
++        close(fd);
++        return NULL;
++    }
++
++    /* use the first input report: hid_get_report_id() would also return
++     * the ID of a feature or output report */
++    hdata = hid_start_parse(rep_desc, 1 << hid_input, -1);
++    if (hdata != NULL) {
++        while (hid_get_item(hdata, &hitem) > 0) {
++            if (hitem.kind == hid_input && hitem.report_ID != NO_REPORT_ID) {
++                rep_id = hitem.report_ID;
++                break;
++            }
++        }
++        hid_end_parse(hdata);
++    }
++
++    rep_size = hid_report_size(rep_desc, hid_input, rep_id);
++    if (rep_size <= 0 || rep_size > REPORT_BUF_SIZE) {
++        log_error(illumos_joy_log, "invalid report size of %d", rep_size);
++        hid_dispose_report_desc(rep_desc);
++        close(fd);
++        return NULL;
++    }
++
++    priv = joy_priv_new();
++    priv->buffer   = lib_malloc(REPORT_BUF_SIZE);
++    priv->rep_desc = rep_desc;
++    priv->rep_size = rep_size;
++    priv->rep_id   = rep_id;
++    priv->fd       = fd;
++    return priv;
++}
++
++/** \brief  Add axis to joystick device
++ *
++ * \param[in]   joydev  joystick device
++ * \param[in]   item    HID item with axis information
++ */
++static void add_joy_axis(joystick_device_t *joydev, const hid_item_t *item)
++{
++    joystick_axis_t *axis;
++
++    axis = joystick_axis_new(hid_usage_in_page(item->usage));
++    axis->code    = (uint32_t)HID_USAGE(item->usage);
++    axis->minimum = item->logical_minimum;
++    axis->maximum = item->logical_maximum;
++    joystick_device_add_axis(joydev, axis);
++}
++
++/** \brief  Add button to joystick device
++ *
++ * \param[in]   joydev  joystick device
++ * \param[in]   item    HID item with button information
++ */
++static void add_joy_button(joystick_device_t *joydev, const hid_item_t *item)
++{
++    joystick_button_t *button;
++
++    button = joystick_button_new(hid_usage_in_page(item->usage));
++    button->code = (uint32_t)HID_USAGE(item->usage);
++    joystick_device_add_button(joydev, button);
++}
++
++/** \brief  Add hat to joystick device
++ *
++ * \param[in]   joydev  joystick device
++ * \param[in]   item    HID item with hat information
++ */
++static void add_joy_hat(joystick_device_t *joydev, const hid_item_t *item)
++{
++    joystick_hat_t *hat;
++
++    hat = joystick_hat_new(hid_usage_in_page(item->usage));
++    hat->code = (uint32_t)HID_USAGE(item->usage);
++    joystick_device_add_hat(joydev, hat);
++}
++
++/** \brief  Scan device for inputs
++ *
++ * \param[in]   joydev  joystick device
++ *
++ * \return  \c true if the device has at least one axis, button or hat
++ */
++static bool scan_inputs(joystick_device_t *joydev)
++{
++    joy_priv_t *priv = joydev->priv;
++    hid_data_t  hdata;
++    hid_item_t  hitem;
++
++    hdata = hid_start_parse(priv->rep_desc, 1 << hid_input, priv->rep_id);
++    if (hdata == NULL) {
++        log_error(illumos_joy_log, "hid_start_parse() failed: %s", strerror(errno));
++        return false;
++    }
++
++    while (hid_get_item(hdata, &hitem) > 0) {
++        unsigned int page  = HID_PAGE (hitem.usage);
++        int          usage = HID_USAGE(hitem.usage);
++
++        if (hitem.kind != hid_input) {
++            continue;
++        }
++        switch (page) {
++            case HUP_GENERIC_DESKTOP:
++                switch (usage) {
++                    case HUG_X:     /* fall through */
++                    case HUG_Y:     /* fall through */
++                    case HUG_Z:     /* fall through */
++                    case HUG_RX:    /* fall through */
++                    case HUG_RY:    /* fall through */
++                    case HUG_RZ:    /* fall through */
++                    case HUG_SLIDER:
++                        add_joy_axis(joydev, &hitem);
++                        break;
++                    case HUG_HAT_SWITCH:
++                        add_joy_hat(joydev, &hitem);
++                        break;
++                    case HUG_D_PAD_UP:      /* fall through */
++                    case HUG_D_PAD_DOWN:    /* fall through */
++                    case HUG_D_PAD_LEFT:    /* fall through */
++                    case HUG_D_PAD_RIGHT:
++                        add_joy_button(joydev, &hitem);
++                        break;
++                    default:
++                        break;
++                }
++                break;
++            case HUP_BUTTON:
++                add_joy_button(joydev, &hitem);
++                break;
++            default:
++                break;
++        }
++    }
++    hid_end_parse(hdata);
++
++    return joydev->num_axes > 0 || joydev->num_buttons > 0 || joydev->num_hats > 0;
++}
++
++/** \brief  scandir select callback: "hid" followed by digits
++ *
++ * \param[in]   de  directory entry
++ *
++ * \return  non-0 when matching
++ */
++static int sd_select(const struct dirent *de)
++{
++    const char *p;
++
++    if (strncmp(de->d_name, NODE_PREFIX, sizeof NODE_PREFIX - 1u) != 0 ||
++            de->d_name[sizeof NODE_PREFIX - 1u] == '\0') {
++        return 0;
++    }
++    for (p = de->d_name + sizeof NODE_PREFIX - 1u; *p != '\0'; p++) {
++        if (*p < '0' || *p > '9') {
++            return 0;
++        }
++    }
++    return 1;
++}
++
++
++/** \brief  Initialize the illumos joystick driver and add available devices
++ */
++void joystick_arch_init(void)
++{
++    struct dirent **namelist = NULL;
++    int             nl_count;
++    int             n;
++
++    illumos_joy_log = log_open("illumos Joystick");
++    log_message(illumos_joy_log, "Registering driver.");
++    joystick_driver_register(&driver);
++
++    /* Read the usage table for the names of axes and buttons */
++    hid_init(NULL);
++
++    log_message(illumos_joy_log, "Scanning available devices:");
++    nl_count = scandir(ROOT_NODE, &namelist, sd_select, NULL);
++    if (nl_count < 0) {
++        log_message(illumos_joy_log, "no %s directory, no devices.", ROOT_NODE);
++        return;
++    }
++
++    for (n = 0; n < nl_count; n++) {
++        joystick_device_t *joydev;
++        joy_priv_t        *priv;
++        char               physpath[PATH_MAX];
++        char              *node;
++        char              *name;
++
++        node = util_join_paths(ROOT_NODE, namelist[n]->d_name, NULL);
++        if (!is_joystick_node(node, physpath, sizeof physpath)) {
++            lib_free(node);
++            free(namelist[n]);
++            continue;
++        }
++        priv = joy_hid_open(node);
++        if (priv == NULL) {
++            lib_free(node);
++            free(namelist[n]);
++            continue;
++        }
++
++        joydev       = joystick_device_new();
++        joydev->node = lib_strdup(node);
++        joydev->priv = priv;
++        get_device_info(physpath, joydev, node);
++        log_message(illumos_joy_log, "%s: %s (%04x:%04x)",
++                    joydev->node, joydev->name, joydev->vendor, joydev->product);
++
++        if (!scan_inputs(joydev)) {
++            log_warning(illumos_joy_log,
++                        "no inputs found on device %s (\"%s\")",
++                        joydev->node, joydev->name);
++            joystick_device_free(joydev);
++        } else {
++            /* the device is closed until the joystick code opens it;
++             * joystick_device_register() frees joydev on failure */
++            close(priv->fd);
++            priv->fd = -1;
++            priv->prev_axes    = lib_calloc((size_t)joydev->num_axes + 1u,
++                                            sizeof *priv->prev_axes);
++            priv->prev_buttons = lib_calloc((size_t)joydev->num_buttons + 1u,
++                                            sizeof *priv->prev_buttons);
++            priv->prev_hats    = lib_calloc((size_t)joydev->num_hats + 1u,
++                                            sizeof *priv->prev_hats);
++            name = lib_strdup(joydev->name);
++            if (!joystick_device_register(joydev)) {
++                log_warning(illumos_joy_log,
++                            "failed to register device %s (\"%s\")",
++                            node, name);
++            }
++            lib_free(name);
++        }
++        lib_free(node);
++        free(namelist[n]);
++    }
++    free(namelist);
++}
++
++
++/** \brief  Driver-specific cleanup
++ */
++void joystick_arch_shutdown(void)
++{
++    /* NOP */
++}
++
++#else   /* !HAVE_ILLUMOS_HID_JOYSTICK */
++
++#include "joystick.h"
++#include "log.h"
++
++/** \brief  Initialize the joystick driver: no USB joystick support built in
++ */
++void joystick_arch_init(void)
++{
++    log_message(log_open("illumos Joystick"),
++                "built without USB joystick support (no HIDIOCGRDESC).");
++}
++
++/** \brief  Driver-specific cleanup
++ */
++void joystick_arch_shutdown(void)
++{
++    /* NOP */
++}
++
++#endif  /* HAVE_ILLUMOS_HID_JOYSTICK */
+--- vice-3.10/src/arch/gtk3/joystickdrv/Makefile.am.orig
++++ vice-3.10/src/arch/gtk3/joystickdrv/Makefile.am
+@@ -24,6 +24,7 @@
+ libjoystickdrv_a_SOURCES = joystick_win32_directinput.c
+ EXTRA_libjoystickdrv_a_SOURCES = \
+ 	joystick_bsd.c \
++	joystick_illumos.c \
+ 	joystick_linux_evdev.c \
+ 	joystick_osx.c
+ endif
+@@ -32,6 +33,7 @@
+ libjoystickdrv_a_SOURCES = joystick_osx.c
+ EXTRA_libjoystickdrv_a_SOURCES = \
+ 	joystick_bsd.c \
++	joystick_illumos.c \
+ 	joystick_linux_evdev.c \
+ 	joystick_win32_directinput.c
+ endif
+@@ -40,6 +42,7 @@
+ libjoystickdrv_a_SOURCES = joystick_linux_evdev.c
+ EXTRA_libjoystickdrv_a_SOURCES = \
+ 	joystick_bsd.c \
++	joystick_illumos.c \
+ 	joystick_osx.c \
+ 	joystick_win32_directinput.c
+ endif
+@@ -47,6 +50,16 @@
+ if BSD_COMPILE
+ libjoystickdrv_a_SOURCES = joystick_bsd.c
+ EXTRA_libjoystickdrv_a_SOURCES = \
++	joystick_illumos.c \
++	joystick_linux_evdev.c \
++	joystick_osx.c \
++	joystick_win32_directinput.c
++endif
++
++if ILLUMOS_JOYSTICK
++libjoystickdrv_a_SOURCES = joystick_illumos.c
++EXTRA_libjoystickdrv_a_SOURCES = \
++	joystick_bsd.c \
+ 	joystick_linux_evdev.c \
+ 	joystick_osx.c \
+ 	joystick_win32_directinput.c

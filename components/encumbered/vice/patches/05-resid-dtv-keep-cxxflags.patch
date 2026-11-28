@@ -1,0 +1,27 @@
+resid-dtv: keep the CXXFLAGS the user gives.  Its configure tested
+ac_test_CXXFLAGS = set, which autoconf 2.70 and later no longer set that
+way, and replaced the user's CXXFLAGS with its own (as resid/ did before
+it got its own resid_test_CXXFLAGS).
+
+Upstream status: not submitted (https://sourceforge.net/p/vice-emu/patches/).
+
+--- vice-3.10/src/resid-dtv/configure.in.orig
++++ vice-3.10/src/resid-dtv/configure.in
+@@ -34,12 +34,16 @@
+ AC_SUBST(RESID_INLINE)
+ 
+ 
++dnl Store CXXFLAGS status before AC_PROG_CXX sets a default (newer
++dnl autoconf sets ac_test_CXXFLAGS to "y", not "set", so it cannot be used).
++residdtv_test_CXXFLAGS=${CXXFLAGS+set}
++
+ dnl Checks for programs.
+ AC_PROG_CXX([c++ g++ clang++])
+ 
+ dnl Set CXXFLAGS for g++. Use -fno-exceptions if supported.
+ if test "$GXX" = yes; then
+-  if test "$ac_test_CXXFLAGS" != set; then
++  if test "$residdtv_test_CXXFLAGS" != set; then
+     CXXFLAGS="-g -Wall -O2 -funroll-loops -fomit-frame-pointer -fno-exceptions"
+     AC_MSG_CHECKING([whether the C++ compiler ($CXX $CXXFLAGS $LDFLAGS) works])
+     AC_TRY_COMPILE([],
