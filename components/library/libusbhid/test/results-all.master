@@ -1,0 +1,13 @@
+== joystick with report id (64 bytes)
+report id 1, input report size 6: ok
+report 0: x 128 y 128 hat 8 buttons 0x000 ok
+report 1: x 0 y 255 hat 2 buttons 0x001 ok
+report 2: x 255 y 0 hat 7 buttons 0x800 ok
+report 3: x 18 y 52 hat 4 buttons 0x5a5 ok
+== dragonrise generic joystick (101 bytes)
+report id 0, input report size 8: ok
+report 0: x 127 y 127 hat 15 buttons 0x000 ok
+report 1: x 0 y 255 hat 15 buttons 0x001 ok
+report 2: x 255 y 0 hat 2 buttons 0x082 ok
+report 3: x 127 y 0 hat 6 buttons 0xfff ok
+ALL OK

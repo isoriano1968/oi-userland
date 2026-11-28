@@ -1,0 +1,95 @@
+Build on illumos: no <dev/usb/*.h>, <sys/cdefs.h> or GET/SET_REPORT ioctls.
+
+Upstream status: not submitted (https://cgit.freebsd.org/src/tree/lib/libusbhid);
+illumos specific.
+
+--- libusbhid-15.1.0/parse.c.orig
++++ libusbhid-15.1.0/parse.c
+@@ -28,14 +28,19 @@
+  * SUCH DAMAGE.
+  */
+ 
+-#include <sys/cdefs.h>
+ #include <assert.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/time.h>
+ 
++#ifdef __illumos__
++/* Main item data bits, HID 1.11 section 6.2.2.5 */
++#define	HIO_CONST	0x001
++#define	HIO_VARIABLE	0x002
++#else
+ #include <dev/usb/usb.h>
+ #include <dev/usb/usbhid.h>
++#endif
+ 
+ #include "usbhid.h"
+ #include "usbvar.h"
+--- libusbhid-15.1.0/data.c.orig
++++ libusbhid-15.1.0/data.c
+@@ -32,7 +32,10 @@
+ #include <assert.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <errno.h>
++#ifndef __illumos__
+ #include <dev/usb/usb_ioctl.h>
++#endif
+ #include "usbhid.h"
+ #include "usbvar.h"
+ 
+@@ -117,6 +120,25 @@
+ 		    ((data >> (i*8)) & 0xff);
+ }
+ 
++#ifdef __illumos__
++/*
++ * The illumos hid(4D) driver does not pass GET_REPORT/SET_REPORT requests
++ * from user programs to the device.
++ */
++int
++hid_get_report(int fd, enum hid_kind k, unsigned char *data, unsigned int size)
++{
++	errno = ENOTSUP;
++	return (-1);
++}
++
++int
++hid_set_report(int fd, enum hid_kind k, unsigned char *data, unsigned int size)
++{
++	errno = ENOTSUP;
++	return (-1);
++}
++#else
+ int
+ hid_get_report(int fd, enum hid_kind k, unsigned char *data, unsigned int size)
+ {
+@@ -140,3 +162,4 @@
+ 	ugd.ugd_report_type = k + 1;
+ 	return (ioctl(fd, USB_SET_REPORT, &ugd));
+ }
++#endif
+--- libusbhid-15.1.0/usbhid.h.orig
++++ libusbhid-15.1.0/usbhid.h
+@@ -81,7 +81,9 @@
+ #define HID_USAGE(u) ((u) & 0xffff)
+ #define HID_HAS_GET_SET_REPORT 1
+ 
+-__BEGIN_DECLS
++#ifdef __cplusplus
++extern "C" {
++#endif
+ 
+ /* Obtaining a report descriptor, descr.c: */
+ report_desc_t hid_get_report_desc(int file);
+@@ -113,6 +115,8 @@
+ int hid_set_report(int fd, enum hid_kind k,
+     unsigned char *data, unsigned int size);
+ 
+-__END_DECLS
++#ifdef __cplusplus
++}
++#endif
+ 
+ #endif /* !_USBHID_H_ */

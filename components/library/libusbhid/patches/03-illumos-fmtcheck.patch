@@ -1,0 +1,44 @@
+illumos libc has no fmtcheck(3); use a local one for the usage table.
+
+Upstream status: not submitted (https://cgit.freebsd.org/src/tree/lib/libusbhid);
+illumos specific.
+
+--- libusbhid-15.1.0/usage.c.orig
++++ libusbhid-15.1.0/usage.c
+@@ -40,6 +40,36 @@
+ 
+ #define _PATH_HIDTABLE "/usr/share/misc/usb_hid_usages"
+ 
++#ifdef __illumos__
++/*
++ * illumos libc has no fmtcheck(3).  Return fmt if it holds exactly one
++ * int conversion (flags and a field width allowed, as in "u%04x"),
++ * otherwise def, so that a damaged usage table cannot be used as a
++ * format string attack.
++ */
++static const char *
++fmtcheck(const char *fmt, const char *def)
++{
++	const char *p;
++	int n = 0;
++
++	for (p = fmt; *p != '\0'; p++) {
++		if (*p != '%')
++			continue;
++		if (*++p == '%')
++			continue;
++		while (*p == '-' || *p == '0' || *p == ' ' || *p == '+')
++			p++;
++		while (*p >= '0' && *p <= '9')
++			p++;
++		if (strchr("diouxX", *p) == NULL || *p == '\0')
++			return (def);
++		n++;
++	}
++	return (n == 1 ? fmt : def);
++}
++#endif
++
+ struct usage_in_page {
+ 	const char *name;
+ 	int usage;

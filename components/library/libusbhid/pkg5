@@ -1,0 +1,10 @@
+{
+    "dependencies": [
+        "system/header/header-usb",
+        "system/library"
+    ],
+    "fmris": [
+        "system/library/usb/libusbhid"
+    ],
+    "name": "libusbhid"
+}

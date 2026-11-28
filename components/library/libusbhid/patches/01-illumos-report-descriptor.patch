@@ -1,0 +1,104 @@
+Read the report descriptor with the illumos hid(4D) HIDIOCGRDESC ioctl.
+
+Upstream status: not submitted (https://cgit.freebsd.org/src/tree/lib/libusbhid);
+illumos specific, needs the illumos hid(4D) HIDIOCGRDESC ioctl.
+
+--- libusbhid-15.1.0/descr.c.orig
++++ libusbhid-15.1.0/descr.c
+@@ -37,11 +37,87 @@
+ #include <unistd.h>
+ #include <sys/time.h>
+ #include <sys/ioctl.h>
++#ifdef __illumos__
++#include <sys/usb/clients/hid/hid.h>
++#else
+ #include <dev/usb/usb_ioctl.h>
++#endif
+ 
+ #include "usbhid.h"
+ #include "usbvar.h"
+ 
++#ifdef __illumos__
++/*
++ * hid(4D) passes the device's input reports up as they arrive on the
++ * interrupt pipe and has no immediate (GET_REPORT on read) mode.
++ */
++int
++hid_set_immed(int fd, int enable)
++{
++	if (enable) {
++		errno = ENOTSUP;
++		return (-1);
++	}
++	return (0);
++}
++
++int
++hid_get_report_id(int fd)
++{
++	report_desc_t rep;
++	hid_data_t d;
++	hid_item_t h;
++	int kindset;
++	int temp = NO_REPORT_ID;
++
++	if ((rep = hid_get_report_desc(fd)) == NULL)
++		return (-1);
++	kindset = 1 << hid_input | 1 << hid_output | 1 << hid_feature;
++	for (d = hid_start_parse(rep, kindset, -1); hid_get_item(d, &h); ) {
++		/* Return the first report ID we met. */
++		if (h.report_ID != 0) {
++			temp = h.report_ID;
++			break;
++		}
++	}
++	hid_end_parse(d);
++	hid_dispose_report_desc(rep);
++
++	return (temp);
++}
++
++report_desc_t
++hid_get_report_desc(int fd)
++{
++	hid_report_descr_t *rd;
++	report_desc_t rep;
++	int e;
++
++	if ((rd = malloc(sizeof (*rd))) == NULL)
++		return (NULL);
++
++	if (ioctl(fd, HIDIOCGRDESC, rd) < 0) {
++		e = errno;
++		free(rd);
++		errno = e;
++		return (NULL);
++	}
++
++	/* sanity check, then check END_COLLECTION */
++	if (rd->hrd_size < 1 || rd->hrd_size > sizeof (rd->hrd_value) ||
++	    rd->hrd_value[rd->hrd_size - 1] != 0xC0) {
++		free(rd);
++		errno = EINVAL;
++		return (NULL);
++	}
++
++	rep = hid_use_report_desc(rd->hrd_value, rd->hrd_size);
++
++	free(rd);
++
++	return (rep);
++}
++#else
+ int
+ hid_set_immed(int fd, int enable)
+ {
+@@ -152,6 +228,8 @@
+ 	return (rep);
+ }
+ 
++#endif
++
+ report_desc_t
+ hid_use_report_desc(unsigned char *data, unsigned int size)
+ {
