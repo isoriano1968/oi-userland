@@ -98,6 +98,12 @@ file path=usr/share/icons/Adwaita/cursors/default
 link path=usr/share/icons/Adwaita/cursors/diamond_cross target=crosshair
 link path=usr/share/icons/Adwaita/cursors/dnd-ask target=context-menu
 link path=usr/share/icons/Adwaita/cursors/dnd-move target=default
+# Names GTK and mutter ask for during drag and drop that adwaita-icon-theme
+# no longer ships; without them gnome-shell aborts with BadCursor when an
+# icon is dragged from the dock.
+link path=usr/share/icons/Adwaita/cursors/dnd-copy target=copy
+link path=usr/share/icons/Adwaita/cursors/dnd-link target=alias
+link path=usr/share/icons/Adwaita/cursors/dnd-none target=no-drop
 file path=usr/share/icons/Adwaita/cursors/e-resize
 file path=usr/share/icons/Adwaita/cursors/ew-resize
 link path=usr/share/icons/Adwaita/cursors/fd_double_arrow target=nesw-resize

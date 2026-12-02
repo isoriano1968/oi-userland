@@ -19,6 +19,7 @@ include ../../../make-rules/shared-macros.mk
 
 COMPONENT_NAME=			adwaita-icon-theme
 HUMAN_VERSION=			50.0
+COMPONENT_REVISION=		1
 COMPONENT_SUMMARY=		GNOME Icon Theme
 COMPONENT_ARCHIVE_HASH=		sha256:fac6e0401fca714780561a081b8f7e27c3bc1db34ebda4da175081f26b24d460
 COMPONENT_FMRI=			gnome/theme/adwaita-icon-theme
