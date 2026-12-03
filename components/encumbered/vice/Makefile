@@ -19,6 +19,8 @@ include ../../../make-rules/shared-macros.mk
 
 COMPONENT_NAME=		vice
 COMPONENT_VERSION=	3.10
+# 1: the illumos USB joystick driver (hid HIDIOCGRDESC + libusbhid)
+COMPONENT_REVISION=	1
 COMPONENT_SUMMARY=	VICE, the Versatile Commodore Emulator
 COMPONENT_DESCRIPTION=	Emulators for the Commodore C64, C128, VIC-20, PET, Plus/4, C16, CBM-II and the C64 DTV, with the GTK3 user interface
 COMPONENT_PROJECT_URL=	https://vice-emu.sourceforge.io/
@@ -92,6 +94,9 @@ REQUIRED_PACKAGES += developer/lexer/flex
 REQUIRED_PACKAGES += system/extended-system-utilities
 REQUIRED_PACKAGES += desktop/xdg/xdg-utils
 REQUIRED_PACKAGES += text/file
+# <sys/usb/clients/hid/hid.h> with the hid(4D) HIDIOCGRDESC ioctl
+REQUIRED_PACKAGES += system/header/header-usb
+
 # Auto-generated dependencies
 REQUIRED_PACKAGES += $(GCC_RUNTIME_PKG)
 REQUIRED_PACKAGES += $(GXX_RUNTIME_PKG)
@@ -116,6 +121,7 @@ REQUIRED_PACKAGES += system/library
 REQUIRED_PACKAGES += system/library/fontconfig
 REQUIRED_PACKAGES += system/library/libpcap
 REQUIRED_PACKAGES += system/library/math
+REQUIRED_PACKAGES += system/library/usb/libusbhid
 REQUIRED_PACKAGES += web/curl
 REQUIRED_PACKAGES += x11/library/libglew
 REQUIRED_PACKAGES += x11/library/libx11
