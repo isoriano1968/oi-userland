@@ -2,11 +2,12 @@
     "dependencies": [
         "image/imagemagick",
         "image/library/libpng16",
+        "library/readline-8",
         "library/sdl3",
-        "library/zlib",
         "system/library",
         "system/library/g++-14-runtime",
         "system/library/gcc-14-runtime",
+        "system/library/libpcap",
         "system/library/math"
     ],
     "fmris": [
