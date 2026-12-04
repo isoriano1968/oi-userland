@@ -1,0 +1,7 @@
+#
+# Copyright 2026 Ignacio Soriano
+#
+# libpcap is used only for bridged networking (enet_pcap.c) through its
+# long-stable API; do not pin the build host's libpcap, so the package also
+# installs on systems whose userland incorporation holds an older one.
+<transform depend fmri=pkg:/system/library/libpcap@.* -> edit fmri "@.*$" "">
