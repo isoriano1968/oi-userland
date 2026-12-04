@@ -71,7 +71,7 @@ COMPONENT_POST_INSTALL_ACTION += \
 			PNG32:$(PREV_ICONDIR)/$${s}x$${s}/apps/previous.png ; \
 	done
 
-PKGMOGRIFY_TRANSFORMS+=	$(COMPONENT_DIR)/previous-depend.transform
+FINAL_TRANSFORMS+=	$(COMPONENT_DIR)/previous-depend.transform
 
 # Manually added build dependencies
 REQUIRED_PACKAGES += image/imagemagick
