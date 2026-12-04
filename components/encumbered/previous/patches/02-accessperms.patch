@@ -1,0 +1,18 @@
+illumos has no ACCESSPERMS (a BSD/glibc extension).
+Not yet offered upstream.
+
+diff --git a/src/ditool/ditool.c b/src/ditool/ditool.c
+index 371d609..4992169 100755
+--- a/src/ditool/ditool.c
++++ b/src/ditool/ditool.c
+@@ -20,6 +20,10 @@
+ #include "netboot.h"
+ #include "rpc/vfs.h"
+ 
++#ifndef ACCESSPERMS	/* not in illumos <sys/stat.h> */
++#define ACCESSPERMS (S_IRWXU|S_IRWXG|S_IRWXO)
++#endif
++
+ #ifndef _WIN32
+ 
+ #if !HAVE_STRUCT_STAT_ST_ATIMESPEC

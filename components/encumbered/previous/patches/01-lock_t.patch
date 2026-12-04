@@ -1,0 +1,129 @@
+illumos <sys/machlock.h> already defines lock_t; rename Previous's spin lock type.
+Not yet offered upstream.
+
+diff --git a/src/grab.c b/src/grab.c
+index ea9cf37..2c5080d 100644
+--- a/src/grab.c
++++ b/src/grab.c
+@@ -650,7 +650,7 @@ void Grab_Print(uint8_t* data, int width, int height, int dpi) {
+  16 - end Data (Samples)
+  */
+ 
+-static lock_t GrabSoundLock;               /* Protect AIFF file and variables */
++static prev_lock_t GrabSoundLock;               /* Protect AIFF file and variables */
+ 
+ static FILE*  AiffFileHndl;                /* Pointer to our AIFF file */
+ static int    nAiffOutputBytes;            /* Number of sample bytes saved */
+diff --git a/src/gui-sdl/sdlhost.c b/src/gui-sdl/sdlhost.c
+index ab5ad1d..fc59a7c 100644
+--- a/src/gui-sdl/sdlhost.c
++++ b/src/gui-sdl/sdlhost.c
+@@ -15,15 +15,15 @@ const char SDLhost_fileid[] = "Previous sdlhost.c";
+ #include "host.h"
+ 
+ 
+-void host_lock(lock_t* lock) {
++void host_lock(prev_lock_t* lock) {
+ 	SDL_LockSpinlock(lock);
+ }
+ 
+-int host_trylock(lock_t* lock) {
++int host_trylock(prev_lock_t* lock) {
+ 	return SDL_TryLockSpinlock(lock);
+ }
+ 
+-void host_unlock(lock_t* lock) {
++void host_unlock(prev_lock_t* lock) {
+ 	SDL_UnlockSpinlock(lock);
+ }
+ 
+diff --git a/src/includes/host.h b/src/includes/host.h
+index fce3615..f7e324c 100644
+--- a/src/includes/host.h
++++ b/src/includes/host.h
+@@ -18,16 +18,16 @@ extern "C" {
+ 
+ /* These types must be provided through host or cross-platform API. */
+ typedef SDL_AtomicInt      atomic_int;
+-typedef SDL_SpinLock       lock_t;
++typedef SDL_SpinLock       prev_lock_t;
+ typedef SDL_Thread         thread_t;
+ typedef SDL_ThreadFunction thread_func_t;
+ typedef SDL_Semaphore      semaphore_t;
+ typedef SDL_Mutex          mutex_t;
+ 
+ /* These functions must be provided through host or cross-platform API. */
+-extern void         host_lock(lock_t* lock);
+-extern int          host_trylock(lock_t* lock);
+-extern void         host_unlock(lock_t* lock);
++extern void         host_lock(prev_lock_t* lock);
++extern int          host_trylock(prev_lock_t* lock);
++extern void         host_unlock(prev_lock_t* lock);
+ extern int          host_atomic_set(atomic_int* a, int newValue);
+ extern int          host_atomic_get(atomic_int* a);
+ extern int          host_atomic_add(atomic_int* a, int value);
+diff --git a/src/slirp/nfs/TCPServerSocket.cpp b/src/slirp/nfs/TCPServerSocket.cpp
+index be50a48..d3d58ce 100755
+--- a/src/slirp/nfs/TCPServerSocket.cpp
++++ b/src/slirp/nfs/TCPServerSocket.cpp
+@@ -107,7 +107,7 @@ void TCPServerSocket::run(void) {
+ 	}
+ }
+ 
+-lock_t                       TCPServerSocket::natLock;
++prev_lock_t                       TCPServerSocket::natLock;
+ std::map<uint16_t, uint16_t> TCPServerSocket::toLocal;
+ std::map<uint16_t, uint16_t> TCPServerSocket::fromLocal;
+ 
+diff --git a/src/slirp/nfs/TCPServerSocket.h b/src/slirp/nfs/TCPServerSocket.h
+index 8a14f18..7fb4100 100755
+--- a/src/slirp/nfs/TCPServerSocket.h
++++ b/src/slirp/nfs/TCPServerSocket.h
+@@ -27,7 +27,7 @@ private:
+ 	thread_t*        m_hThread;
+ 	CSocket**        m_pSockets;
+     
+-    static lock_t                       natLock;
++    static prev_lock_t                       natLock;
+     static std::map<uint16_t, uint16_t> toLocal;
+     static std::map<uint16_t, uint16_t> fromLocal;
+ };
+diff --git a/src/slirp/nfs/UDPServerSocket.cpp b/src/slirp/nfs/UDPServerSocket.cpp
+index 6a489b9..12d70e2 100755
+--- a/src/slirp/nfs/UDPServerSocket.cpp
++++ b/src/slirp/nfs/UDPServerSocket.cpp
+@@ -70,7 +70,7 @@ int UDPServerSocket::getPort(void) {
+ 	return m_nPort;
+ }
+ 
+-lock_t                       UDPServerSocket::natLock;
++prev_lock_t                       UDPServerSocket::natLock;
+ std::map<uint16_t, uint16_t> UDPServerSocket::toLocal;
+ std::map<uint16_t, uint16_t> UDPServerSocket::fromLocal;
+ 
+diff --git a/src/slirp/nfs/UDPServerSocket.h b/src/slirp/nfs/UDPServerSocket.h
+index 50225cf..eb80913 100755
+--- a/src/slirp/nfs/UDPServerSocket.h
++++ b/src/slirp/nfs/UDPServerSocket.h
+@@ -26,7 +26,7 @@ private:
+ 	bool             m_bClosed;
+ 	ISocketListener* m_pListener;
+     
+-    static lock_t                       natLock;
++    static prev_lock_t                       natLock;
+     static std::map<uint16_t, uint16_t> toLocal;
+     static std::map<uint16_t, uint16_t> fromLocal;
+ };
+diff --git a/src/timing.c b/src/timing.c
+index 21aea0c..0976d67 100644
+--- a/src/timing.c
++++ b/src/timing.c
+@@ -42,7 +42,7 @@ static bool         currentIsRealtime;
+ static uint64_t     hardClockExpected;
+ static uint64_t     hardClockActual;
+ static time_t       unixTimeStart;
+-static lock_t       timeLock;
++static prev_lock_t       timeLock;
+ static uint64_t     saveTime;
+ 
+ 

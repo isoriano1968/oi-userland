@@ -1,0 +1,50 @@
+.\" Copyright 2026 Ignacio Soriano
+.\" This page is distributed under the terms of the GNU GPL version 2.
+.TH DITOOL 1 "2026-12-04" "Previous 4.4" "User Commands"
+.SH NAME
+ditool \- list and copy files from NeXT disk images
+.SH SYNOPSIS
+.B ditool
+.B \-im
+.I image
+.RI [ options ]
+.SH DESCRIPTION
+.B ditool
+reads the UFS file systems of a NeXT disk image, as used by
+.BR previous (1),
+without booting it. It lists partitions and files, copies files out, and
+prepares a directory for booting a NeXT over the network.
+.SH OPTIONS
+.TP
+.B \-h
+Print help and a short introduction.
+.TP
+.B \-v
+Print the version number.
+.TP
+.BI \-im " file"
+The raw disk image to read.
+.TP
+.B \-lsp
+List the partitions in the image.
+.TP
+.BI \-p " letter"
+The partition (a, b, c, ...) to work on.
+.TP
+.B \-ls
+List the files in the image.
+.TP
+.BI \-lst " type"
+List the files of one type: FILE, DIR, SLINK, HLINK, FIFO, CHAR, BLOCK or SOCK.
+.TP
+.BI \-out " path"
+Copy the files to
+.IR path .
+.TP
+.B \-clean
+Delete everything in the output directory before copying.
+.TP
+.B \-netboot
+Prepare the output directory for network booting.
+.SH SEE ALSO
+.BR previous (1)

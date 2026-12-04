@@ -1,0 +1,81 @@
+.\" Copyright 2026 Ignacio Soriano
+.\" This page is distributed under the terms of the GNU GPL version 2.
+.TH PREVIOUS 1 "2026-12-04" "Previous 4.4" "User Commands"
+.SH NAME
+previous \- NeXT computer emulator
+.SH SYNOPSIS
+.B previous
+.SH DESCRIPTION
+.B previous
+emulates the NeXT computers: the NeXT Computer (68030), the NeXTcube and
+NeXTstation (68040, also Turbo and Color), and the NeXTdimension board.
+It runs NeXTSTEP 0.8 to 3.3 and OPENSTEP 4.0 to 4.2 from disk, CD-ROM or
+floppy images, or over the network.
+.PP
+The emulator takes no command line options. On the first start it shows
+its settings dialog: choose the machine type, memory and disk image there,
+and save the settings. They are kept in
+.IR ~/.previous/previous.cfg .
+.PP
+The NeXT boot ROM images that Previous needs are installed in
+.I /usr/share/previous
+and are used by default.
+.SH KEYS
+.TP
+.B F12
+Show the settings menu (also Ctrl+Alt+O).
+.TP
+.B F11
+Switch between full screen and a window (also Ctrl+Alt+F).
+.TP
+.B Ctrl+Alt+P
+Pause and resume.
+.TP
+.B Ctrl+Alt+M
+Lock the mouse pointer to the window, or release it.
+.TP
+.B Ctrl+Alt+G
+Save a screenshot in the printer output directory.
+.TP
+.B Ctrl+Alt+C
+Cold reset. Unsaved work in the guest is lost.
+.TP
+.B Ctrl+Alt+Q
+Quit. Unsaved work in the guest is lost: shut the guest down first.
+.PP
+The full list is in the keyboard preferences dialog and in
+.IR /usr/share/doc/previous/readme.previous.txt .
+.SH FILES
+.TP
+.I ~/.previous/previous.cfg
+The user's settings.
+.TP
+.I /usr/share/previous/*.BIN
+NeXT boot ROM images: Rev_2.5_v66 for 68040 machines, Rev_3.3_v74 for
+Turbo machines, Rev_1.0_v41 and Rev_0.8_v31 for the 68030 NeXT Computer,
+ND_step1_v43 for the NeXTdimension.
+.SH EXAMPLES
+To boot an installed OPENSTEP 4.2 disk image on a NeXTstation Color, put
+these lines in
+.I ~/.previous/previous.cfg
+(or choose the same in the settings dialog):
+.PP
+.nf
+.RS
+[ConfigDialog]
+bShowConfigDialogAtStartup = FALSE
+[System]
+nMachineType = 2
+bColor = TRUE
+[HardDisk]
+szImageName0 = /export/home/user/openstep/os42.dd
+nDeviceType0 = 1
+bDiskInserted0 = TRUE
+[Boot]
+nBootDevice = 1
+.RE
+.fi
+.SH SEE ALSO
+.BR ditool (1)
+.PP
+http://previous.alternative-system.com/

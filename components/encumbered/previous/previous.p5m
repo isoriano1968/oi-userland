@@ -1,0 +1,47 @@
+#
+# This file and its contents are supplied under the terms of the
+# Common Development and Distribution License ("CDDL"), version 1.0.
+# You may only use this file in accordance with the terms of version
+# 1.0 of the CDDL.
+#
+# A full copy of the text of the CDDL should have accompanied this
+# source.  A copy of the CDDL is also available via the Internet at
+# http://www.illumos.org/license/CDDL.
+#
+
+#
+# Copyright 2026 Ignacio Soriano
+#
+
+set name=pkg.fmri value=pkg:/$(COMPONENT_FMRI)@$(IPS_COMPONENT_VERSION),$(BUILD_VERSION)
+set name=pkg.human-version value=$(HUMAN_VERSION)
+set name=pkg.summary value="$(COMPONENT_SUMMARY)"
+set name=pkg.description value="Previous emulates the NeXT computers (NeXT Computer, NeXTcube, NeXTstation, Turbo and Color models, NeXTdimension) and runs NeXTSTEP and OPENSTEP from disk images. It includes the NeXT boot ROM images and ditool, which reads NeXT disk images."
+set name=info.classification value="$(COMPONENT_CLASSIFICATION)"
+set name=info.upstream-url value=$(COMPONENT_PROJECT_URL)
+set name=info.source-url value=$(COMPONENT_ARCHIVE_URL)
+set name=org.opensolaris.consolidation value=$(CONSOLIDATION)
+
+license $(COMPONENT_LICENSE_FILE) license='$(COMPONENT_LICENSE)'
+
+file path=usr/bin/ditool
+file path=usr/bin/previous
+file path=usr/share/applications/previous.desktop
+file path=usr/share/doc/previous/readme.previous.txt
+file path=usr/share/icons/hicolor/128x128/apps/previous.png
+file path=usr/share/icons/hicolor/16x16/apps/previous.png
+file path=usr/share/icons/hicolor/22x22/apps/previous.png
+file path=usr/share/icons/hicolor/24x24/apps/previous.png
+file path=usr/share/icons/hicolor/256x256/apps/previous.png
+file path=usr/share/icons/hicolor/32x32/apps/previous.png
+file path=usr/share/icons/hicolor/48x48/apps/previous.png
+file path=usr/share/icons/hicolor/512x512/apps/previous.png
+file path=usr/share/icons/hicolor/64x64/apps/previous.png
+file path=usr/share/man/man1/ditool.1
+file path=usr/share/man/man1/previous.1
+file path=usr/share/previous/ND_step1_v43.BIN
+file path=usr/share/previous/Previous-icon.bmp
+file path=usr/share/previous/Rev_0.8_v31.BIN
+file path=usr/share/previous/Rev_1.0_v41.BIN
+file path=usr/share/previous/Rev_2.5_v66.BIN
+file path=usr/share/previous/Rev_3.3_v74.BIN
