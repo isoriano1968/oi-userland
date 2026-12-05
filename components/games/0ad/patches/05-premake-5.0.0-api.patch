@@ -1,0 +1,28 @@
+premake 5.0.0 (the release) removed the deprecated flags "NoPCH" and
+"MultiProcessorCompile" in favour of the enablepch and
+multiprocessorcompile fields; 0 A.D. 0.28 still uses the flags, which
+beta7 (bundled with 0.28) accepted.  Use the fields, so the game builds
+with the system premake5 5.0.0.
+
+Upstream: not yet reported (check whether 0 A.D. main already has it).
+
+--- 0ad-0.28.0/build/premake/premake5.lua.orig
++++ 0ad-0.28.0/build/premake/premake5.lua
+@@ -293,7 +293,7 @@
+ 	-- various platform-specific build flags
+ 	if os.istarget("windows") then
+ 
+-		flags { "MultiProcessorCompile" }
++		multiprocessorcompile "On"
+ 
+ 		-- Since KB4088875 Windows 7 has a soft requirement for SSE2.
+ 		-- Windows 8+ and Firefox ESR52 make it hard requirement.
+@@ -576,7 +576,7 @@
+ 		files { pch_dir.."precompiled.h", pch_dir.."precompiled.cpp" }
+ 	else
+ 		defines { "CONFIG_ENABLE_PCH=0" }
+-		flags { "NoPCH" }
++		enablepch "Off"
+ 	end
+ 
+ 	-- next is source root dir, for absolute (nonrelative) includes
