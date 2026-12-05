@@ -28,7 +28,9 @@ license $(COMPONENT_LICENSE_FILE) license='$(COMPONENT_LICENSE)'
 <transform file path=etc/gconf/.* ->  default restart_fmri svc:/application/desktop-cache/gconf-cache:default>
 
 file path=etc/gconf/schemas/gnome-session.schemas
-file path=usr/bin/gnome-session
+file usr/bin/gnome-session path=usr/bin/gnome-session-2.32
+link path=usr/bin/gnome-session target=gnome-session-2.32 mediator=gnome-session \
+    mediator-version=2.32
 file path=usr/bin/gnome-session-properties
 file path=usr/bin/gnome-session-save
 file path=usr/bin/gnome-wm
