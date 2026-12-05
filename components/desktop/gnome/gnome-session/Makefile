@@ -23,6 +23,7 @@ COMPONENT_NAME=		gnome-session
 # OpenIndiana has ConsoleKit 0.4.6: patches 05 and 06 make power off,
 # restart and the greeter check work with it.
 HUMAN_VERSION=		45.0
+COMPONENT_REVISION=	1
 COMPONENT_SUMMARY=	GNOME session manager
 COMPONENT_ARCHIVE_HASH=	\
 	sha256:706d2ffcacac38553a3c0185793f5a2b4aac940bb5e789d953c9808163bef2f1

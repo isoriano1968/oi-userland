@@ -23,7 +23,13 @@ set name=org.opensolaris.consolidation value=$(CONSOLIDATION)
 
 license $(COMPONENT_LICENSE_FILE) license='$(COMPONENT_LICENSE)'
 
-file path=usr/bin/gnome-session
+# GNOME 2 (gnome/gnome-session-2) delivers /usr/bin/gnome-session as well:
+# both deliver it as a mediated link to their versioned binary.  An installed
+# gnome-session-2 must be the revision with the link.
+depend type=optional fmri=gnome/gnome-session-2@2.32.1-2026.0.0.1
+file usr/bin/gnome-session path=usr/bin/gnome-session-45
+link path=usr/bin/gnome-session target=gnome-session-45 mediator=gnome-session \
+    mediator-version=45
 file path=usr/bin/gnome-session-inhibit
 file path=usr/bin/gnome-session-quit
 file path=usr/libexec/gnome-session-binary
