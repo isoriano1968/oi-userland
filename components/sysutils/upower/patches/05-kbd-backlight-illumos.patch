@@ -4,21 +4,26 @@ exports org.freedesktop.UPower.KbdBacklight and gnome-settings-daemon's
 keyboard brightness keys and slider do nothing.
 
 illumos has no LED class; each keyboard backlight driver has its own
-control node.  This adds a table of known nodes, each with its largest
-level and a get and a set function, probed before the sysfs scan; the
-first that opens and reads is used, as Linux takes the first LED.  The
-first entry is atopcase(4D), the SPI keyboard of the MacBook Pros
-2016-2017 (/dev/atopcase/ctl, settings ioctls, backlight 0-100).  Reads
+control node.  This adds a table of known nodes, each with a function
+for its largest level and a get and a set function, probed before the
+sysfs scan; the first that opens and has a keyboard backlight is used, as
+Linux takes the first LED.  The entries are atopcase(4D), the SPI
+keyboard of the MacBook Pros 2016-2017 (/dev/atopcase/ctl, settings
+ioctls, backlight 0-100), and appletb(4D), the Touch Bar of the T2
+MacBook Pros whose backlight device carries the keyboard backlight
+(/dev/appletb/ctl, settings version 2, the largest level from the
+device's report descriptor, as Linux hid-apple's magic backlight).  Reads
 and writes go to the driver, BrightnessChanged is sent on every set as on
 Linux.  Also start with fd_hw_changed at -1, so finalize does not close
 fd 0 when no backlight was found.
 
-Upstream status: illumos specific (atopcase is an OpenIndiana driver);
-to be offered upstream (https://gitlab.freedesktop.org/upower/upower)
-once illumos has a common keyboard backlight interface.
+Upstream status: illumos specific (atopcase and appletb are OpenIndiana
+drivers); to be offered upstream
+(https://gitlab.freedesktop.org/upower/upower) once illumos has a common
+keyboard backlight interface.
 
---- a/src/up-kbd-backlight.c	2026-12-06 22:44:14.876501652 +0100
-+++ b/src/up-kbd-backlight.c	2026-12-06 22:44:14.876501652 +0100
+--- a/src/up-kbd-backlight.c
++++ b/src/up-kbd-backlight.c
 @@ -32,6 +32,9 @@
  #include <string.h>
  #include <dirent.h>
@@ -29,21 +34,22 @@ once illumos has a common keyboard backlight interface.
  
  #include "up-kbd-backlight.h"
  #include "up-daemon.h"
-@@ -39,12 +42,98 @@
+@@ -39,12 +42,181 @@
  
  static void     up_kbd_backlight_finalize   (GObject	*object);
  
 +#ifdef __sun
 +/*
 + * illumos has no LED class: each keyboard backlight driver offers its own
-+ * control node.  up_kbd_backlight_devs lists the ones known, with the
-+ * largest level and a get and a set function on the open node; the first
-+ * that opens and reads is used, as Linux takes the first *kbd_backlight
-+ * LED.  A new driver is a new entry.
++ * control node.  up_kbd_backlight_devs lists the ones known, each with a
++ * function for the largest level (as the LED's max_brightness; -1: the
++ * node has no keyboard backlight) and a get and a set function on the
++ * open node; the first that opens and has one is used, as Linux takes the
++ * first *kbd_backlight LED.  A new driver is a new entry.
 + */
 +typedef struct {
 +	const gchar	*path;
-+	gint		 max_brightness;
++	gint		(*max) (gint fd);
 +	gint		(*get) (gint fd);
 +	gboolean	(*set) (gint fd, gint value);
 +} UpKbdBacklightDev;
@@ -89,6 +95,12 @@ once illumos has a common keyboard backlight interface.
 +}
 +
 +static gint
++up_kbd_backlight_atopcase_max (gint fd)
++{
++	return 100;
++}
++
++static gint
 +up_kbd_backlight_atopcase_get (gint fd)
 +{
 +	atopcase_settings_t as;
@@ -110,9 +122,85 @@ once illumos has a common keyboard backlight interface.
 +	return up_kbd_backlight_atopcase_ioctl (fd, ATOPCASE_IOC_SET, &as);
 +}
 +
++/*
++ * appletb(4D), the Touch Bar of the T2 MacBook Pros (MacBookPro15,x and
++ * 16,x), whose keyboard backlight is the Touch Bar backlight device's
++ * "magic backlight" interface (Linux hid-apple): /dev/appletb/ctl and its
++ * settings ioctls, as in appletb_io.h (CDDL-1.0, ports/appletb/src/
++ * appletb_io.h of github.com/isoriano1968/GNOME_3_for_OpenIndiana),
++ * version 2.  The largest level comes from the device's report
++ * descriptor; present bit 2 says there is a keyboard backlight.  A
++ * setting of -1 in a SET request leaves it unchanged.
++ */
++#define	APPLETB_IOC			(('a' << 16) | ('t' << 8))
++#define	APPLETB_IOC_GET			(APPLETB_IOC | 1)
++#define	APPLETB_IOC_SET			(APPLETB_IOC | 2)
++#define	APPLETB_SETTINGS_VERS		2
++#define	APPLETB_PRESENT_KBD_BL		0x4
++
++typedef struct {
++	guint32		ats_vers;
++	gint32		ats_mode;
++	gint32		ats_bright;
++	gint32		ats_present;
++	gint32		ats_kbd_bl;
++	gint32		ats_kbd_bl_max;
++	gint32		ats_spare[2];
++} appletb_settings_t;
++
++static gboolean
++up_kbd_backlight_appletb_ioctl (gint fd, gint cmd, appletb_settings_t *st)
++{
++	struct strioctl sio;
++
++	sio.ic_cmd = cmd;
++	sio.ic_timout = 0;
++	sio.ic_len = sizeof (*st);
++	sio.ic_dp = (char *) st;
++	return ioctl (fd, I_STR, &sio) >= 0;
++}
++
++static gint
++up_kbd_backlight_appletb_max (gint fd)
++{
++	appletb_settings_t st;
++
++	memset (&st, 0, sizeof (st));
++	if (!up_kbd_backlight_appletb_ioctl (fd, APPLETB_IOC_GET, &st) ||
++	    st.ats_vers < APPLETB_SETTINGS_VERS ||
++	    (st.ats_present & APPLETB_PRESENT_KBD_BL) == 0 ||
++	    st.ats_kbd_bl_max <= 0)
++		return -1;
++	return st.ats_kbd_bl_max;
++}
++
++static gint
++up_kbd_backlight_appletb_get (gint fd)
++{
++	appletb_settings_t st;
++
++	memset (&st, 0, sizeof (st));
++	if (!up_kbd_backlight_appletb_ioctl (fd, APPLETB_IOC_GET, &st))
++		return -1;
++	return st.ats_kbd_bl;
++}
++
++static gboolean
++up_kbd_backlight_appletb_set (gint fd, gint value)
++{
++	appletb_settings_t st;
++
++	memset (&st, 0xff, sizeof (st));	/* every setting -1: unchanged */
++	st.ats_vers = APPLETB_SETTINGS_VERS;
++	st.ats_kbd_bl = value;
++	return up_kbd_backlight_appletb_ioctl (fd, APPLETB_IOC_SET, &st);
++}
++
 +static const UpKbdBacklightDev up_kbd_backlight_devs[] = {
-+	{ "/dev/atopcase/ctl", 100,
++	{ "/dev/atopcase/ctl", up_kbd_backlight_atopcase_max,
 +	  up_kbd_backlight_atopcase_get, up_kbd_backlight_atopcase_set },
++	{ "/dev/appletb/ctl", up_kbd_backlight_appletb_max,
++	  up_kbd_backlight_appletb_get, up_kbd_backlight_appletb_set },
 +};
 +#endif /* __sun */
 +
@@ -128,7 +216,7 @@ once illumos has a common keyboard backlight interface.
  };
  
  G_DEFINE_TYPE_WITH_PRIVATE (UpKbdBacklight, up_kbd_backlight, UP_TYPE_EXPORTED_KBD_BACKLIGHT_SKELETON)
-@@ -72,6 +161,19 @@
+@@ -72,6 +244,19 @@
  
  	g_return_val_if_fail (fd >= 0, brightness);
  
@@ -148,7 +236,7 @@ once illumos has a common keyboard backlight interface.
  	lseek (fd, 0, SEEK_SET);
  	len = read (fd, buf, G_N_ELEMENTS (buf) - 1);
  
-@@ -111,6 +213,20 @@
+@@ -111,6 +296,20 @@
  	/* limit to between 0 and max */
  	value = CLAMP (value, 0, kbd_backlight->priv->max_brightness);
  
@@ -169,7 +257,7 @@ once illumos has a common keyboard backlight interface.
  	/* convert to text */
  	text = g_strdup_printf ("%i", value);
  	length = strlen (text);
-@@ -230,6 +346,39 @@
+@@ -230,6 +429,43 @@
  	return TRUE;
  }
  
@@ -177,7 +265,7 @@ once illumos has a common keyboard backlight interface.
 +/**
 + * up_kbd_backlight_find_illumos:
 + *
-+ * The first known keyboard backlight node that opens and reads.
++ * The first known keyboard backlight node that opens and has one.
 + **/
 +static gboolean
 +up_kbd_backlight_find_illumos (UpKbdBacklight *kbd_backlight)
@@ -191,8 +279,12 @@ once illumos has a common keyboard backlight interface.
 +		fd = open (dev->path, O_RDWR);
 +		if (fd < 0)
 +			continue;
++		kbd_backlight->priv->max_brightness = dev->max (fd);
++		if (kbd_backlight->priv->max_brightness <= 0) {
++			close (fd);
++			continue;
++		}
 +		kbd_backlight->priv->dev = dev;
-+		kbd_backlight->priv->max_brightness = dev->max_brightness;
 +		kbd_backlight->priv->fd = fd;
 +		if (up_kbd_backlight_brightness_read (kbd_backlight, fd) >= 0) {
 +			g_debug ("keyboard backlight: %s", dev->path);
@@ -209,7 +301,7 @@ once illumos has a common keyboard backlight interface.
  /**
   * up_kbd_backlight_find:
   **/
-@@ -250,6 +399,12 @@
+@@ -250,6 +486,12 @@
  	GError *error = NULL;
  
  	kbd_backlight->priv->fd = -1;
