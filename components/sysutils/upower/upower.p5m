@@ -54,7 +54,6 @@ file path=usr/share/dbus-1/system-services/org.freedesktop.UPower.service
 file usr/share/dbus-1/system.d/org.freedesktop.UPower.conf path=etc/dbus-1/system.d/org.freedesktop.UPower.conf
 file path=usr/share/gir-1.0/UPowerGlib-1.0.gir
 file path=usr/share/gtk-doc/html/UPower/UPower-up-version.html
-file path=usr/share/gtk-doc/html/UPower/UPower.devhelp2
 file path=usr/share/gtk-doc/html/UPower/api-index-full.html
 file path=usr/share/gtk-doc/html/UPower/ch01.html
 file path=usr/share/gtk-doc/html/UPower/deprecated-api-index.html

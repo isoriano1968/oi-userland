@@ -1,0 +1,224 @@
+The keyboard backlight on illumos: UpKbdBacklight only knows Linux's LED
+class (/sys/class/leds/*kbd_backlight), so on illumos upowerd never
+exports org.freedesktop.UPower.KbdBacklight and gnome-settings-daemon's
+keyboard brightness keys and slider do nothing.
+
+illumos has no LED class; each keyboard backlight driver has its own
+control node.  This adds a table of known nodes, each with its largest
+level and a get and a set function, probed before the sysfs scan; the
+first that opens and reads is used, as Linux takes the first LED.  The
+first entry is atopcase(4D), the SPI keyboard of the MacBook Pros
+2016-2017 (/dev/atopcase/ctl, settings ioctls, backlight 0-100).  Reads
+and writes go to the driver, BrightnessChanged is sent on every set as on
+Linux.  Also start with fd_hw_changed at -1, so finalize does not close
+fd 0 when no backlight was found.
+
+Upstream status: illumos specific (atopcase is an OpenIndiana driver);
+to be offered upstream (https://gitlab.freedesktop.org/upower/upower)
+once illumos has a common keyboard backlight interface.
+
+--- a/src/up-kbd-backlight.c	2026-12-06 22:44:14.876501652 +0100
++++ b/src/up-kbd-backlight.c	2026-12-06 22:44:14.876501652 +0100
+@@ -32,6 +32,9 @@
+ #include <string.h>
+ #include <dirent.h>
+ #include <errno.h>
++#ifdef __sun
++#include <stropts.h>
++#endif
+ 
+ #include "up-kbd-backlight.h"
+ #include "up-daemon.h"
+@@ -39,12 +42,98 @@
+ 
+ static void     up_kbd_backlight_finalize   (GObject	*object);
+ 
++#ifdef __sun
++/*
++ * illumos has no LED class: each keyboard backlight driver offers its own
++ * control node.  up_kbd_backlight_devs lists the ones known, with the
++ * largest level and a get and a set function on the open node; the first
++ * that opens and reads is used, as Linux takes the first *kbd_backlight
++ * LED.  A new driver is a new entry.
++ */
++typedef struct {
++	const gchar	*path;
++	gint		 max_brightness;
++	gint		(*get) (gint fd);
++	gboolean	(*set) (gint fd, gint value);
++} UpKbdBacklightDev;
++
++/*
++ * atopcase(4D), the SPI keyboard of the MacBook Pros 2016-2017
++ * (MacBookPro13,x and 14,x): /dev/atopcase/ctl and its settings ioctls,
++ * as in atopcase_io.h (CDDL-1.0, ports/atopcase/src/atopcase_io.h of
++ * github.com/isoriano1968/GNOME_3_for_OpenIndiana).  The backlight is
++ * 0-100; a setting of -1 in a SET request leaves it unchanged.
++ */
++#define	ATOPCASE_IOC			(('a' << 16) | ('c' << 8))
++#define	ATOPCASE_IOC_GET		(ATOPCASE_IOC | 1)
++#define	ATOPCASE_IOC_SET		(ATOPCASE_IOC | 2)
++#define	ATOPCASE_SETTINGS_VERS		1
++
++typedef struct {
++	guint32		ast_vers;
++	gint32		ast_multitouch;
++	gint32		ast_tap;
++	gint32		ast_natural;
++	gint32		ast_twofinger;
++	gint32		ast_ctrl_click;
++	gint32		ast_speed;
++	gint32		ast_scroll_speed;
++	gint32		ast_palm;
++	gint32		ast_iso_swap;
++	gint32		ast_backlight;
++	gint32		ast_horiz;
++	gint32		ast_spare[7];
++} atopcase_settings_t;
++
++static gboolean
++up_kbd_backlight_atopcase_ioctl (gint fd, gint cmd, atopcase_settings_t *as)
++{
++	struct strioctl sio;
++
++	sio.ic_cmd = cmd;
++	sio.ic_timout = 0;
++	sio.ic_len = sizeof (*as);
++	sio.ic_dp = (char *) as;
++	return ioctl (fd, I_STR, &sio) >= 0;
++}
++
++static gint
++up_kbd_backlight_atopcase_get (gint fd)
++{
++	atopcase_settings_t as;
++
++	memset (&as, 0, sizeof (as));
++	if (!up_kbd_backlight_atopcase_ioctl (fd, ATOPCASE_IOC_GET, &as))
++		return -1;
++	return as.ast_backlight;
++}
++
++static gboolean
++up_kbd_backlight_atopcase_set (gint fd, gint value)
++{
++	atopcase_settings_t as;
++
++	memset (&as, 0xff, sizeof (as));	/* every setting -1: unchanged */
++	as.ast_vers = ATOPCASE_SETTINGS_VERS;
++	as.ast_backlight = value;
++	return up_kbd_backlight_atopcase_ioctl (fd, ATOPCASE_IOC_SET, &as);
++}
++
++static const UpKbdBacklightDev up_kbd_backlight_devs[] = {
++	{ "/dev/atopcase/ctl", 100,
++	  up_kbd_backlight_atopcase_get, up_kbd_backlight_atopcase_set },
++};
++#endif /* __sun */
++
+ struct UpKbdBacklightPrivate
+ {
+ 	gint			 fd;
+ 	gint			 fd_hw_changed;
+ 	GIOChannel		*channel_hw_changed;
+ 	gint			 max_brightness;
++#ifdef __sun
++	const UpKbdBacklightDev	*dev;	/* NULL: a Linux LED */
++#endif
+ };
+ 
+ G_DEFINE_TYPE_WITH_PRIVATE (UpKbdBacklight, up_kbd_backlight, UP_TYPE_EXPORTED_KBD_BACKLIGHT_SKELETON)
+@@ -72,6 +161,19 @@
+ 
+ 	g_return_val_if_fail (fd >= 0, brightness);
+ 
++#ifdef __sun
++	if (kbd_backlight->priv->dev != NULL) {
++		brightness = kbd_backlight->priv->dev->get (fd);
++		if (brightness < 0 ||
++		    brightness > kbd_backlight->priv->max_brightness) {
++			g_warning ("failed to read brightness from %s",
++				   kbd_backlight->priv->dev->path);
++			brightness = -1;
++		}
++		return brightness;
++	}
++#endif
++
+ 	lseek (fd, 0, SEEK_SET);
+ 	len = read (fd, buf, G_N_ELEMENTS (buf) - 1);
+ 
+@@ -111,6 +213,20 @@
+ 	/* limit to between 0 and max */
+ 	value = CLAMP (value, 0, kbd_backlight->priv->max_brightness);
+ 
++#ifdef __sun
++	if (kbd_backlight->priv->dev != NULL) {
++		if (!kbd_backlight->priv->dev->set (kbd_backlight->priv->fd, value)) {
++			g_warning ("setting %i on %s failed: %s", value,
++				   kbd_backlight->priv->dev->path,
++				   g_strerror (errno));
++			ret = FALSE;
++			goto out;
++		}
++		up_kbd_backlight_emit_change (kbd_backlight, value, "external");
++		goto out;
++	}
++#endif
++
+ 	/* convert to text */
+ 	text = g_strdup_printf ("%i", value);
+ 	length = strlen (text);
+@@ -230,6 +346,39 @@
+ 	return TRUE;
+ }
+ 
++#ifdef __sun
++/**
++ * up_kbd_backlight_find_illumos:
++ *
++ * The first known keyboard backlight node that opens and reads.
++ **/
++static gboolean
++up_kbd_backlight_find_illumos (UpKbdBacklight *kbd_backlight)
++{
++	guint i;
++
++	for (i = 0; i < G_N_ELEMENTS (up_kbd_backlight_devs); i++) {
++		const UpKbdBacklightDev *dev = &up_kbd_backlight_devs[i];
++		gint fd;
++
++		fd = open (dev->path, O_RDWR);
++		if (fd < 0)
++			continue;
++		kbd_backlight->priv->dev = dev;
++		kbd_backlight->priv->max_brightness = dev->max_brightness;
++		kbd_backlight->priv->fd = fd;
++		if (up_kbd_backlight_brightness_read (kbd_backlight, fd) >= 0) {
++			g_debug ("keyboard backlight: %s", dev->path);
++			return TRUE;
++		}
++		close (fd);
++		kbd_backlight->priv->fd = -1;
++		kbd_backlight->priv->dev = NULL;
++	}
++	return FALSE;
++}
++#endif /* __sun */
++
+ /**
+  * up_kbd_backlight_find:
+  **/
+@@ -250,6 +399,12 @@
+ 	GError *error = NULL;
+ 
+ 	kbd_backlight->priv->fd = -1;
++	kbd_backlight->priv->fd_hw_changed = -1;
++
++#ifdef __sun
++	if (up_kbd_backlight_find_illumos (kbd_backlight))
++		return TRUE;
++#endif
+ 
+ 	/* open directory */
+ 	dir = g_dir_open ("/sys/class/leds", 0, &error);
