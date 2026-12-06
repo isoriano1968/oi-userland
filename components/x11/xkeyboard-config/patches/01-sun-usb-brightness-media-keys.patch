@@ -1,0 +1,47 @@
+Sun USB keyboards (model sun_type6_usb, the illumos default): brightness and
+media keys.
+
+illumos keyboards reach X through kbtrans, which carries USB keyboard-page
+codes only; keys with consumer-page usages (screen brightness, play,
+previous, next) come as reserved keyboard-page codes, which the X keyboard
+driver's usbmap (xf86-input-keyboard, sun_kbdMap.c) turns into the X
+keycodes of Linux evdev numbering: 171 Next, 172 Play/Pause, 173 Previous,
+232/233 brightness down/up.  Name them in sun(type6_usb) as the existing
+virtual keys (<I150>, <I160>, <I235>) and give them the XF86 keysyms in
+sun_vndr/solaris(defaults_common), beside <MUTE> and <VOL->/<VOL+>.  The
+keyboard light keys use the existing <KIDN>/<KIUP> (pc).
+
+Upstream status: to be offered upstream with the xf86-input-keyboard part
+(https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config)
+
+--- a/keycodes/sun	2024-02-05 02:24:20.000000000 +0100
++++ b/keycodes/sun	2026-12-06 23:01:29.045221345 +0100
+@@ -227,6 +227,14 @@
+       <I160> = 160;
+       <I235> = 235;
+ 
++    // Keys without a USB keyboard-page usage, sent as reserved codes
++    // (the X keyboard driver's usbmap), in Linux evdev numbering
++      <I171> = 171;	// Next
++      <I172> = 172;	// Play/Pause
++      <I173> = 173;	// Previous
++      <I232> = 232;	// Brightness down
++      <I233> = 233;	// Brightness up
++
+     indicator 4 = "Compose";
+ };
+ 
+--- a/symbols/sun_vndr/solaris	2024-02-05 02:24:20.000000000 +0100
++++ b/symbols/sun_vndr/solaris	2026-12-06 23:01:29.045334421 +0100
+@@ -56,6 +56,11 @@
+     key <I150> { [ XF86Sleep             ] };
+     key <I160> { [ XF86ScreenSaver       ] };
+     key <I235> { [ XF86Display           ] };
++    key <I171> { [ XF86AudioNext         ] };
++    key <I172> { [ XF86AudioPlay, XF86AudioPause ] };
++    key <I173> { [ XF86AudioPrev         ] };
++    key <I232> { [ XF86MonBrightnessDown ] };
++    key <I233> { [ XF86MonBrightnessUp   ] };
+ 
+ // Common Sun Modifiers
+ 

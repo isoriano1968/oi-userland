@@ -1,0 +1,63 @@
+Brightness, keyboard backlight and media keys from USB keyboards that send
+them as reserved keyboard-page codes.
+
+kbtrans (and so /dev/kbd) carries USB keyboard-page codes only; keys
+without a keyboard-page usage (screen brightness, keyboard backlight,
+play/previous/next: consumer-page usages) reach it as reserved codes.  The
+Apple Touch Bar driver appletb(4D) sends 0xe8 Play/Pause, 0xea Previous,
+0xeb Next (the names Linux hid-input gives these codes), 0xa5/0xa6 screen
+brightness down/up and 0xa7/0xa8 keyboard backlight down/up.  usbmap had
+nothing for them, so X saw no key.  Map them to the X keycodes of Linux
+evdev numbering (171-173 media, 232/233 brightness), which
+keycodes/sun(type6_usb) names <I171>..<I233> and sun_vndr/solaris binds to
+XF86AudioNext/Play/Prev and XF86MonBrightnessDown/Up (xkeyboard-config
+patch in this branch), and to <KIDN>/<KIUP> (pc: XF86KbdBrightnessDown/Up).
+
+Upstream status: to be offered upstream with the xkeyboard-config part
+(https://gitlab.freedesktop.org/xorg/driver/xf86-input-keyboard)
+
+--- a/src/sun_kbdMap.c	2011-01-10 00:22:30.000000000 +0100
++++ b/src/sun_kbdMap.c	2026-12-06 23:00:46.255939057 +0100
+@@ -333,6 +333,16 @@
+ };
+ 
+ #if defined(KB_USB)
++/*
++ * Keys without a keyboard-page usage (brightness, keyboard backlight,
++ * media) reach kbtrans as reserved keyboard-page codes: 0xe8 Play/Pause,
++ * 0xea Previous, 0xeb Next as Linux hid-input names them, 0xa5/0xa6
++ * screen brightness down/up and 0xa7/0xa8 keyboard backlight down/up
++ * (the Apple Touch Bar driver appletb).  They map to the X keycodes of
++ * Linux's evdev numbering (171-173, 232-233), named <I171>... in
++ * keycodes/sun(type6_usb), and to <KIDN>/<KIUP> for the keyboard light;
++ * xkb's sun_vndr/solaris and pc give the XF86 keysyms.
++ */
+ static unsigned char usbmap[256] = {
+ /*
+  * partially taken from ../bsd/bsd_KbdMap.c
+@@ -504,10 +514,10 @@
+ 	/* 162 */ KEY_NOTUSED,
+ 	/* 163 */ KEY_NOTUSED,
+ 	/* 164 */ KEY_NOTUSED,
+-	/* 165 */ KEY_NOTUSED,
+-	/* 166 */ KEY_NOTUSED,
+-	/* 167 */ KEY_NOTUSED,
+-	/* 168 */ KEY_NOTUSED,
++	/* 165 */ 224,		/* (reserved) brightness down: X 232 */
++	/* 166 */ 225,		/* (reserved) brightness up: X 233 */
++	/* 167 */ 208,		/* (reserved) kbd light down: <KIDN> */
++	/* 168 */ 209,		/* (reserved) kbd light up: <KIUP> */
+ 	/* 169 */ KEY_NOTUSED,
+ 	/* 170 */ KEY_NOTUSED,
+ 	/* 171 */ KEY_NOTUSED,
+@@ -571,6 +581,10 @@
+ 	/* 229 */ KEY_ShiftR,	/* Right Shift */
+ 	/* 230 */ KEY_AltLang,	/* Right Alt, AKA AltGr */
+ 	/* 231 */ KEY_RMeta,	/* Right Meta */
++	/* 232 */ 164,		/* (reserved) Play/Pause: X 172 */
++	/* 233 */ KEY_NOTUSED,
++	/* 234 */ 165,		/* (reserved) Previous: X 173 */
++	/* 235 */ 163,		/* (reserved) Next: X 171 */
+ };
+ 
+ static

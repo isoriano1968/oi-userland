@@ -19,7 +19,9 @@ include $(WS_MAKE_RULES)/x11.mk
 
 COMPONENT_NAME= xf86-input-keyboard
 COMPONENT_VERSION= 1.9.0
-COMPONENT_REVISION= 4
+# 5: rebuilt for the Xorg 21.1 input ABI 24 (oi-local); 6: reserved-code
+# brightness, keyboard backlight and media keys (patches/02), Xorg 21.1
+COMPONENT_REVISION= 6
 COMPONENT_FMRI= x11/server/xorg/driver/xorg-input-keyboard
 COMPONENT_SUMMARY= \
   xf86-input-keyboard - Keyboard input driver for the Xorg X server
