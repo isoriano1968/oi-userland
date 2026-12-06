@@ -1,0 +1,21 @@
+Backport of upstream commit 45d79ce5 (GLib 2.90.1), fixes
+https://gitlab.gnome.org/GNOME/glib/-/issues/4060
+
+check_removing_recursively() enumerates the children of a directory that is
+being trashed without asking for standard::name. On file systems whose
+readdir() gives no d_type (always the case on illumos), the local enumerator
+then returns infos without a name, g_file_enumerator_iterate() fails without
+setting an error, and g_file_trash() returns FALSE with a NULL GError.
+gio trash and Nautilus then crash on the NULL error for every non-empty
+directory.
+
+--- glib-2.86.5/gio/glocalfile.c
++++ glib-2.86.5/gio/glocalfile.c
+@@ -2023,6 +2023,7 @@ check_removing_recursively (GFile        *file,
+   GFileEnumerator *enumerator;
+ 
+   enumerator = g_file_enumerate_children (file,
++                                          G_FILE_ATTRIBUTE_STANDARD_NAME ","
+                                           G_FILE_ATTRIBUTE_STANDARD_TYPE ","
+                                           G_FILE_ATTRIBUTE_UNIX_UID,
+                                           G_FILE_QUERY_INFO_NOFOLLOW_SYMLINKS,
