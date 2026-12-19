@@ -1,0 +1,176 @@
+modesetting: notice connector hotplug without udev (HotplugPoll).
+
+The modesetting driver learns of connector changes only from udev.  Without
+udev (illumos) a display that is connected after the server started is never
+used: the server keeps the framebuffer it made with no connected output
+(1024x768) and the desktop or login screen never appears on the display.
+
+Poll the connector state the kernel keeps current from its hotplug
+interrupts (drmModeGetConnectorCurrent, no probe of the display) on a timer,
+every 2 s by default, and run the same update as a udev hotplug event when
+it changes.  Option "HotplugPoll" sets the interval; 0 turns it off.  The
+illumos-drm kernel modules also post EC_drm sysevents, but a libsysevent
+subscription needs root and the server runs as the logged-in user.
+
+Only built where CONFIG_UDEV_KMS is not set; udev builds are unchanged.
+
+--- a/hw/xfree86/drivers/modesetting/driver.h
++++ b/hw/xfree86/drivers/modesetting/driver.h
+@@ -61,6 +61,7 @@
+     OPTION_VARIABLE_REFRESH,
+     OPTION_USE_GAMMA_LUT,
+     OPTION_ASYNC_FLIP_SECONDARIES,
++    OPTION_HOTPLUG_POLL,
+ } modesettingOpts;
+ 
+ typedef struct
+--- a/hw/xfree86/drivers/modesetting/driver.c
++++ b/hw/xfree86/drivers/modesetting/driver.c
+@@ -145,6 +145,7 @@
+     {OPTION_VARIABLE_REFRESH, "VariableRefresh", OPTV_BOOLEAN, {0}, FALSE},
+     {OPTION_USE_GAMMA_LUT, "UseGammaLUT", OPTV_BOOLEAN, {0}, FALSE},
+     {OPTION_ASYNC_FLIP_SECONDARIES, "AsyncFlipSecondaries", OPTV_BOOLEAN, {0}, FALSE},
++    {OPTION_HOTPLUG_POLL, "HotplugPoll", OPTV_INTEGER, {0}, FALSE},
+     {-1, NULL, OPTV_NONE, {0}, FALSE}
+ };
+ 
+--- a/hw/xfree86/drivers/modesetting/drmmode_display.h
++++ b/hw/xfree86/drivers/modesetting/drmmode_display.h
+@@ -98,6 +98,12 @@
+ #ifdef CONFIG_UDEV_KMS
+     struct udev_monitor *uevent_monitor;
+     InputHandlerProc uevent_handler;
++#else
++    /* connector polling where there is no udev (see drmmode_uevent_init) */
++    OsTimerPtr hotplug_timer;
++    CARD32 hotplug_interval;
++    uint64_t hotplug_sig;
++    Bool hotplug_sig_valid;
+ #endif
+     drmEventContext event_context;
+     drmmode_bo front_bo;
+--- a/hw/xfree86/drivers/modesetting/drmmode_display.c
++++ b/hw/xfree86/drivers/modesetting/drmmode_display.c
+@@ -4112,6 +4112,72 @@
+     drmmode_update_kms_state(drmmode);
+ }
+ 
++#else
++
++/*
++ * Without udev (illumos) nothing tells the server that a connector changed.
++ * The kernel keeps each connector's state current from its hotplug
++ * interrupts, so a low-rate timer reads that cached state
++ * (drmModeGetConnectorCurrent, which does not probe the display) and runs
++ * the same update as a udev hotplug event when it changes.  The kernel's
++ * sysevents (EC_drm) are not used: libsysevent subscriptions need root, and
++ * the server normally runs as the logged-in user.
++ */
++static uint64_t
++drmmode_hotplug_signature(drmmode_ptr drmmode, Bool *ok)
++{
++    drmModeResPtr res = drmModeGetResources(drmmode->fd);
++    uint64_t sig;
++    int i;
++
++    *ok = FALSE;
++    if (!res)
++        return 0;
++
++    sig = (uint64_t) res->count_connectors;
++    for (i = 0; i < res->count_connectors; i++) {
++        drmModeConnectorPtr c =
++            drmModeGetConnectorCurrent(drmmode->fd, res->connectors[i]);
++
++        sig = sig * 1099511628211ULL + res->connectors[i];
++        if (c) {
++            sig = sig * 1099511628211ULL + c->connection;
++            sig = sig * 1099511628211ULL + c->count_modes;
++            drmModeFreeConnector(c);
++        }
++    }
++    drmModeFreeResources(res);
++    *ok = TRUE;
++    return sig;
++}
++
++static CARD32
++drmmode_hotplug_poll(OsTimerPtr timer, CARD32 now, void *arg)
++{
++    drmmode_ptr drmmode = arg;
++    uint64_t sig;
++    Bool ok;
++
++    /* Without the VT the server is not DRM master; EnterVT re-probes. */
++    if (!drmmode->scrn->vtSema)
++        return drmmode->hotplug_interval;
++
++    sig = drmmode_hotplug_signature(drmmode, &ok);
++    if (!ok)
++        return drmmode->hotplug_interval;
++
++    if (drmmode->hotplug_sig_valid && sig != drmmode->hotplug_sig) {
++        xf86DrvMsg(drmmode->scrn->scrnIndex, X_INFO,
++                   "connector change seen by HotplugPoll, re-probing outputs\n");
++        drmmode->hotplug_sig = sig;
++        drmmode_update_kms_state(drmmode);
++    } else {
++        drmmode->hotplug_sig = sig;
++        drmmode->hotplug_sig_valid = TRUE;
++    }
++    return drmmode->hotplug_interval;
++}
++
+ #endif
+ 
+ void
+@@ -4144,6 +4210,20 @@
+                               drmmode_handle_uevents, drmmode);
+ 
+     drmmode->uevent_monitor = mon;
++#else
++    int secs = 2;
++
++    if (xf86GetOptValInteger(drmmode->Options, OPTION_HOTPLUG_POLL, &secs) &&
++        secs <= 0) {
++        xf86DrvMsg(scrn->scrnIndex, X_CONFIG, "HotplugPoll disabled\n");
++        return;
++    }
++    drmmode->hotplug_interval = (CARD32) secs * 1000;
++    drmmode->hotplug_sig_valid = FALSE;
++    drmmode->hotplug_timer = TimerSet(NULL, 0, drmmode->hotplug_interval,
++                                      drmmode_hotplug_poll, drmmode);
++    xf86DrvMsg(scrn->scrnIndex, X_INFO,
++               "no udev: polling connectors every %d s (HotplugPoll)\n", secs);
+ #endif
+ }
+ 
+@@ -4159,6 +4239,9 @@
+         udev_monitor_unref(drmmode->uevent_monitor);
+         udev_unref(u);
+     }
++#else
++    TimerFree(drmmode->hotplug_timer);
++    drmmode->hotplug_timer = NULL;
+ #endif
+ }
+ 
+--- a/hw/xfree86/drivers/modesetting/modesetting.man
++++ b/hw/xfree86/drivers/modesetting/modesetting.man
+@@ -93,6 +93,16 @@
+ each other.  The default is
+ .B off.
+ .TP
++.BI "Option \*qHotplugPoll\*q \*q" integer \*q
++Where the server is built without udev support, check the connectors' state
++every
++.I integer
++seconds and re-probe the outputs when a display is connected or
++disconnected.  The check reads the state the kernel keeps from its hotplug
++interrupts; it does not probe the displays.  0 turns the check off.  The
++default is
++.B 2.
++.TP
+ .BI "Option \*qZaphodHeads\*q \*q" string \*q
+ Specify the RandR output(s) to use with zaphod mode for a particular driver
+ instance.  If you use this option you must use this option for all instances

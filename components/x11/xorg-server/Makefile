@@ -19,6 +19,7 @@ include $(WS_MAKE_RULES)/x11.mk
 
 COMPONENT_NAME=         xorg-server
 COMPONENT_VERSION=      21.1.25
+COMPONENT_REVISION=	3
 COMPONENT_SUMMARY=      Xorg - X11R7 X server
 COMPONENT_SRC=          $(COMPONENT_NAME)-$(COMPONENT_VERSION)
 COMPONENT_ARCHIVE=      $(COMPONENT_SRC).tar.xz
@@ -102,6 +103,9 @@ CONFIGURE_OPTIONS += --with-default-xkb-model=pc105
 CONFIGURE_OPTIONS += --with-log-dir=/var/log
 CONFIGURE_OPTIONS += --with-module-dir=$(X11_SERVERMODS_DIR)
 CONFIGURE_OPTIONS += --with-os-name="`uname -srm`"
+# dtrace -G writes the build hosts uname into the USDT object: the wrapper
+# (tools/dtrace-neutral) replaces its node name with localhost.
+CONFIGURE_ENV += DTRACE=$(WS_TOOLS)/dtrace-neutral
 CONFIGURE_OPTIONS += --with-vendor-name="Project OpenIndiana"
 CONFIGURE_OPTIONS += --with-vendor-web="http://openindiana.org"
 CONFIGURE_OPTIONS += --with-xkb-output=/var/run/xkb
